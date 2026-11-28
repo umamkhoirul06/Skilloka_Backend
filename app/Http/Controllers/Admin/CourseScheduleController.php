@@ -52,6 +52,21 @@ class CourseScheduleController extends Controller
 
 
 
+    private function authorizeSchedule(CourseSchedule $courseSchedule): void
+    {
+        $user = Auth::user();
+        if (!$user) {
+            abort(403);
+        }
+        if ($user->hasRole('super_admin')) {
+            return;
+        }
+        $courseSchedule->loadMissing('course');
+        if (!$courseSchedule->course || $courseSchedule->course->tenant_id !== $user->tenant_id) {
+            abort(403, 'Anda tidak memiliki akses ke jadwal kursus LPK lain.');
+        }
+    }
+
     public function store(Request $request)
     {
 
@@ -73,6 +88,12 @@ class CourseScheduleController extends Controller
 
         ]);
 
+        $user = Auth::user();
+        if (!$user->hasRole('super_admin')) {
+            Course::where('id', $request->course_id)
+                ->where('tenant_id', $user->tenant_id)
+                ->firstOrFail();
+        }
 
         CourseSchedule::create([
 
@@ -106,6 +127,7 @@ class CourseScheduleController extends Controller
 
     public function edit(CourseSchedule $courseSchedule)
     {
+        $this->authorizeSchedule($courseSchedule);
 
         $user = Auth::user();
 
@@ -128,6 +150,7 @@ class CourseScheduleController extends Controller
 
     public function update(Request $request, CourseSchedule $courseSchedule)
     {
+        $this->authorizeSchedule($courseSchedule);
 
         $request->validate([
 
@@ -147,6 +170,12 @@ class CourseScheduleController extends Controller
 
         ]);
 
+        $user = Auth::user();
+        if (!$user->hasRole('super_admin')) {
+            Course::where('id', $request->course_id)
+                ->where('tenant_id', $user->tenant_id)
+                ->firstOrFail();
+        }
 
         $courseSchedule->update([
 
@@ -180,6 +209,7 @@ class CourseScheduleController extends Controller
 
     public function destroy(CourseSchedule $courseSchedule)
     {
+        $this->authorizeSchedule($courseSchedule);
 
         $courseSchedule->delete();
 

@@ -42,4 +42,19 @@ return [
         'is_production' => env('MIDTRANS_IS_PRODUCTION', false),
     ],
 
+    'fonnte' => [
+        'token' => env('FONNTE_TOKEN'),
+    ],
+
+    'telegram' => [
+        'bot_token' => env('TELEGRAM_BOT_TOKEN'),
+        'chat_id' => env('TELEGRAM_CHAT_ID'),
+    ],
+
+    'expo' => [
+        'allow_demo_payment' => filter_var(env('ALLOW_DEMO_PAYMENT', false), FILTER_VALIDATE_BOOLEAN),
+        'demo_secret' => env('EXPO_DEMO_SECRET'),
+        'allow_demo_otp' => filter_var(env('ALLOW_DEMO_OTP', false), FILTER_VALIDATE_BOOLEAN),
+    ],
+
 ];

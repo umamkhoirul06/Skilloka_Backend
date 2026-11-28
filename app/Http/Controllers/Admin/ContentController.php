@@ -62,7 +62,7 @@ class ContentController extends Controller
 
         $filePath = null;
         if ($request->hasFile('file')) {
-            $filePath = $request->file('file')->store('course_contents', 'public');
+            $filePath = $request->file('file')->store('private_contents', 'local');
         }
 
         CourseContent::create([
@@ -117,10 +117,15 @@ class ContentController extends Controller
 
         $filePath = $content->file_path;
         if ($request->hasFile('file')) {
-            if ($filePath && Storage::disk('public')->exists($filePath)) {
-                Storage::disk('public')->delete($filePath);
+            if ($filePath) {
+                if (Storage::disk('local')->exists($filePath)) {
+                    Storage::disk('local')->delete($filePath);
+                }
+                if (Storage::disk('public')->exists($filePath)) {
+                    Storage::disk('public')->delete($filePath);
+                }
             }
-            $filePath = $request->file('file')->store('course_contents', 'public');
+            $filePath = $request->file('file')->store('private_contents', 'local');
         }
 
         $content->update([
@@ -139,6 +144,31 @@ class ContentController extends Controller
             ->with('success', 'Materi berhasil diperbarui.');
     }
 
+    public function download($id)
+    {
+        $user = Auth::user();
+        $courses = Course::where('tenant_id', $user->tenant_id)->get();
+
+        $content = CourseContent::whereIn('course_id', $courses->pluck('id'))
+            ->findOrFail($id);
+
+        if (!$content->file_path) {
+            abort(404);
+        }
+
+        $disk = Storage::disk('local')->exists($content->file_path)
+            ? Storage::disk('local')
+            : (Storage::disk('public')->exists($content->file_path) ? Storage::disk('public') : null);
+
+        if (!$disk) {
+            abort(404);
+        }
+
+        return $disk->response($content->file_path, basename($content->file_path), [
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
     public function destroy($id)
     {
         $user = Auth::user();
@@ -147,8 +177,13 @@ class ContentController extends Controller
         $content = CourseContent::whereIn('course_id', $courses->pluck('id'))
             ->findOrFail($id);
 
-        if ($content->file_path && Storage::disk('public')->exists($content->file_path)) {
-            Storage::disk('public')->delete($content->file_path);
+        if ($content->file_path) {
+            if (Storage::disk('local')->exists($content->file_path)) {
+                Storage::disk('local')->delete($content->file_path);
+            }
+            if (Storage::disk('public')->exists($content->file_path)) {
+                Storage::disk('public')->delete($content->file_path);
+            }
         }
 
         $courseId = $content->course_id;

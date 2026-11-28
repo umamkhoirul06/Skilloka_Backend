@@ -6,19 +6,40 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use App\Models\Booking;
 use App\Models\Payment;
-use Midtrans\Config;
-use Midtrans\Snap;
-use Midtrans\Notification;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 class PaymentController extends Controller
 {
-    public function __construct()
+    /**
+     * Verifikasi kepemilikan tenant terhadap record Payment agar tidak terjadi IDOR lintas-LPK.
+     */
+    private function authorizeTenantPayment(Payment $payment): void
     {
-        Config::$serverKey = config('midtrans.server_key');
-        Config::$isProduction = config('midtrans.is_production');
-        Config::$isSanitized = true;
-        Config::$is3ds = true;
+        $user = auth()->user();
+        if (!$user) {
+            abort(403);
+        }
+
+        if ($user->hasRole('super_admin')) {
+            return;
+        }
+
+        $payment->loadMissing(['booking.course']);
+
+        $ownerTenantId = $payment->tenant_id
+            ?? $payment->booking?->tenant_id
+            ?? $payment->booking?->course?->tenant_id;
+
+        $ownerLpkId = $payment->booking?->lpk_id
+            ?? $payment->booking?->course?->lpk_id;
+
+        $tenantMatches = $user->tenant_id && $ownerTenantId && ($ownerTenantId === $user->tenant_id);
+        $lpkMatches = $user->lpk_id && $ownerLpkId && ($ownerLpkId === $user->lpk_id);
+
+        if (!$tenantMatches && !$lpkMatches) {
+            abort(403, 'Anda tidak memiliki izin untuk mengakses pembayaran milik LPK lain.');
+        }
     }
 
     // ── 0. List Payments ─────────────────────────────────────────
@@ -45,112 +66,53 @@ class PaymentController extends Controller
 
     public function show(Payment $payment)
     {
-        $payment->load(['booking.user', 'booking.course']);
+        $this->authorizeTenantPayment($payment);
+        $payment->load(['booking.user', 'booking.course', 'booking.schedule']);
         return view('admin.payments.show', compact('payment'));
     }
 
-    // ── 1. Create Transaction (Midtrans) ──────────────────────────
-    public function createTransaction(Request $request)
-    {
-        $request->validate([
-            'course_id' => 'required',
-            'amount' => 'required|numeric',
-        ]);
-
-        $user = $request->user();
-        $orderId = 'SKL-' . time();
-
-        DB::beginTransaction();
-        try {
-            $booking = Booking::create([
-                'user_id' => $user->id,
-                'course_id' => $request->course_id,
-                'code' => $orderId,
-                'amount' => $request->amount,
-                'status' => 'Menunggu', // Sesuai Constraint DB kamu
-            ]);
-
-            $params = [
-                'transaction_details' => [
-                    'order_id' => $orderId,
-                    'gross_amount' => (int) $request->amount,
-                ],
-                'customer_details' => [
-                    'first_name' => $user->name,
-                    'email' => $user->email,
-                ],
-            ];
-
-            $snapToken = Snap::getSnapToken($params);
-            $booking->update(['snap_token' => $snapToken]);
-
-            DB::commit();
-            return response()->json([
-                'success' => true,
-                'data' => ['snap_token' => $snapToken, 'order_id' => $orderId]
-            ]);
-        } catch (\Exception $e) {
-            DB::rollBack();
-            return response()->json(['success' => false, 'message' => $e->getMessage()], 500);
-        }
-    }
-
-    // ── 2. Webhook Otomatis ──────────────────────────────────────
-    public function webhook(Request $request)
-    {
-        try {
-            $notif = new Notification();
-            $booking = Booking::where('code', $notif->order_id)->first();
-
-            if (!$booking)
-                return response()->json(['status' => 'not_found'], 404);
-
-            if ($notif->transaction_status == 'settlement') {
-                // Update booking jadi Selesai (ACC)
-                $booking->update(['status' => 'Selesai']);
-
-                Payment::updateOrCreate(
-                    ['booking_id' => $booking->id],
-                    [
-                        'user_id' => $booking->user_id,
-                        'amount' => $booking->amount,
-                        'status' => 'success', // Sesuai Constraint DB (payments_status_check)
-                        'paid_at' => now(),
-                    ]
-                );
-            }
-            return response()->json(['status' => 'ok']);
-        } catch (\Exception $e) {
-            return response()->json(['status' => 'error', 'message' => $e->getMessage()], 500);
-        }
-    }
-
-    // ── 3. Update Status Manual oleh Admin ──────────────────────
+    // ── 1. Update Status Manual oleh Admin ──────────────────────
     public function updateStatus(Request $request, Payment $payment)
     {
-        $request->validate(['status' => 'required']);
+        $this->authorizeTenantPayment($payment);
+
+        $request->validate([
+            'status' => 'required|string|in:pending,paid,lunas,success,failed',
+        ]);
 
         // Mapping agar aman dari Error Constraint Violation
         // DB Payments cuma terima: 'pending', 'success', 'failed'
-        $finalStatus = (in_array(strtolower($request->status), ['paid', 'lunas', 'success']))
+        $finalStatus = in_array(strtolower($request->status), ['paid', 'lunas', 'success'], true)
             ? 'success'
-            : $request->status;
+            : strtolower($request->status);
 
         try {
             DB::beginTransaction();
 
-            $payment->update(['status' => $finalStatus]);
+            $payment->update([
+                'status' => $finalStatus,
+                'paid_at' => $finalStatus === 'success' ? ($payment->paid_at ?? now()) : $payment->paid_at,
+                'verified_by' => auth()->id(),
+                'verified_at' => $finalStatus === 'success' ? now() : $payment->verified_at,
+            ]);
 
             // Jika pembayaran sukses, booking otomatis dianggap Lunas/Selesai
-            if ($finalStatus == 'success' && $payment->booking) {
-                $payment->booking->update(['status' => 'Selesai']);
+            if ($finalStatus === 'success' && $payment->booking) {
+                $payment->booking->update([
+                    'status' => 'Selesai',
+                    'status_belajar' => $payment->booking->status_belajar ?? 'sedang_belajar',
+                ]);
             }
 
             DB::commit();
-            return back()->with('success', 'Pembayaran dikonfirmasi LUNAS!');
+            return back()->with('success', 'Status pembayaran berhasil diperbarui!');
         } catch (\Exception $e) {
             DB::rollBack();
-            return back()->with('error', 'Gagal: ' . $e->getMessage());
+            Log::error('Admin update payment status gagal', [
+                'payment_id' => $payment->id,
+                'error' => $e->getMessage(),
+            ]);
+            return back()->with('error', 'Gagal memperbarui status pembayaran. Silakan coba lagi.');
         }
     }
 }

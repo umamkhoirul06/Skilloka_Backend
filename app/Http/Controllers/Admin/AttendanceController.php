@@ -118,11 +118,13 @@ class AttendanceController extends Controller
         $user = Auth::user();
 
         $request->validate([
-            'course_id'    => 'required|uuid|exists:courses,id',
-            'session_date' => 'required|date',
-            'session_name' => 'required|string|max:100',
-            'schedule_id'  => 'nullable|uuid',
-            'attendance'   => 'required|array',
+            'course_id'           => 'required|uuid|exists:courses,id',
+            'session_date'        => 'required|date',
+            'session_name'        => 'required|string|max:100',
+            'schedule_id'         => 'nullable|uuid',
+            'attendance'          => 'required|array',
+            'attendance.*.status' => 'required|in:present,sick,excused,absent',
+            'attendance.*.notes'  => 'nullable|string|max:500',
         ]);
 
         $course = Course::where('id', $request->course_id)
@@ -132,11 +134,14 @@ class AttendanceController extends Controller
         DB::beginTransaction();
         try {
             foreach ($request->attendance as $bookingId => $item) {
-                $booking = Booking::findOrFail($bookingId);
+                $booking = Booking::where('id', $bookingId)
+                    ->where('course_id', $course->id)
+                    ->where('tenant_id', $user->tenant_id)
+                    ->firstOrFail();
 
                 Attendance::updateOrCreate(
                     [
-                        'booking_id'   => $bookingId,
+                        'booking_id'   => $booking->id,
                         'session_name' => $request->session_name,
                         'session_date' => $request->session_date,
                     ],
@@ -162,7 +167,8 @@ class AttendanceController extends Controller
                 ->with('success', 'Presensi kehadiran sesi berhasil disimpan.');
         } catch (\Exception $e) {
             DB::rollBack();
-            return back()->withErrors(['error' => 'Gagal menyimpan absensi: ' . $e->getMessage()]);
+            \Illuminate\Support\Facades\Log::error('Gagal menyimpan presensi', ['error' => $e->getMessage()]);
+            return back()->withErrors(['error' => 'Gagal menyimpan absensi. Pastikan data peserta valid.']);
         }
     }
 

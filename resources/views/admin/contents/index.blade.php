@@ -98,7 +98,7 @@
                             <td class="py-3.5 px-6 text-right">
                                 <div class="flex items-center justify-end gap-2">
                                     @if($item->file_path)
-                                        <a href="{{ asset('storage/' . $item->file_path) }}" target="_blank" class="px-2.5 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-xs font-medium" title="Buka Dokumen">
+                                        <a href="{{ route('admin.contents.download', $item->id) }}" target="_blank" class="px-2.5 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-xs font-medium" title="Buka Dokumen">
                                             <i class="fa-solid fa-download"></i>
                                         </a>
                                     @elseif($item->content_url)

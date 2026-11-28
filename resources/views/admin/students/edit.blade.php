@@ -49,38 +49,33 @@
                        class="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-xs text-gray-800 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 bg-white transition">
             </div>
 
-            <!-- Email & Phone -->
+            <!-- Email & Phone (Read-only untuk Admin LPK demi keamanan akun global siswa) -->
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                     <label class="block text-xs font-semibold text-gray-700 mb-1.5">
-                        Alamat Email <span class="text-red-500">*</span>
+                        Alamat Email
                     </label>
                     <input type="email" 
-                           name="email" 
-                           value="{{ old('email', $student->email) }}" 
-                           required
-                           class="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-xs text-gray-800 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 bg-white transition">
+                           value="{{ $student->email }}" 
+                           readonly
+                           disabled
+                           class="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-xs text-gray-500 bg-gray-100 cursor-not-allowed">
                 </div>
                 <div>
                     <label class="block text-xs font-semibold text-gray-700 mb-1.5">
                         Nomor WhatsApp / HP
                     </label>
                     <input type="text" 
-                       name="phone" 
-                       value="{{ old('phone', $student->phone) }}"
-                       class="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-xs text-gray-800 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 bg-white transition">
+                       value="{{ $student->phone }}"
+                       readonly
+                       disabled
+                       class="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-xs text-gray-500 bg-gray-100 cursor-not-allowed">
                 </div>
             </div>
 
-            <!-- Password (Optional) -->
-            <div class="pt-2 border-t border-gray-100">
-                <label class="block text-xs font-semibold text-gray-700 mb-1.5">
-                    Ganti Kata Sandi (Kosongkan jika tidak diubah)
-                </label>
-                <input type="password" 
-                       name="password" 
-                       placeholder="Minimal 8 karakter baru"
-                       class="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-xs text-gray-800 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 bg-white transition">
+            <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-800 flex items-start gap-2">
+                <i class="fa-solid fa-shield-halved mt-0.5 text-amber-600"></i>
+                <span>Email, nomor HP login, dan kata sandi akun bersifat pribadi dan hanya dapat diubah langsung oleh siswa melalui aplikasi Skilloka.</span>
             </div>
 
             <!-- Footer Buttons -->

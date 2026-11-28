@@ -68,11 +68,18 @@ class AuthController extends BaseController
         $field = filter_var($input, FILTER_VALIDATE_EMAIL) ? 'email' : 'phone';
         $user = User::where($field, $input)->first();
 
-        // Jika tidak ditemukan dengan email/phone, coba cari dengan nomor kartu / phone numerik
-        if (!$user && is_numeric($cleanDigits = preg_replace('/[^\d]/', '', $input))) {
-            $user = User::where('phone', $cleanDigits)
-                ->orWhere('phone', 'like', "%{$cleanDigits}%")
-                ->first();
+        // Jika tidak ditemukan langsung, lakukan pencocokan persis dengan normalisasi awalan 0 / 62 (tanpa substring LIKE)
+        if (!$user && $field === 'phone') {
+            $cleanDigits = preg_replace('/\D/', '', $input);
+            if (strlen($cleanDigits) >= 8) {
+                $variants = [$cleanDigits];
+                if (str_starts_with($cleanDigits, '0')) {
+                    $variants[] = '62' . substr($cleanDigits, 1);
+                } elseif (str_starts_with($cleanDigits, '62')) {
+                    $variants[] = '0' . substr($cleanDigits, 2);
+                }
+                $user = User::whereIn('phone', array_unique($variants))->first();
+            }
         }
 
         if (!$user || !Hash::check($request->password, $user->password)) {
@@ -175,25 +182,25 @@ class AuthController extends BaseController
         Cache::forget('otp_attempts_' . $request->phone);
 
         $phone = $request->phone;
+        $targetPhone = preg_replace('/\D/', '', $phone);
         $message = "🔔 *Skilloka OTP Login*\n\nKode OTP Anda: *{$otpCode}*\n\n_Berlaku 5 menit. Jangan bagikan ke siapapun._";
 
         // Dev mode flag: dev_otp HANYA boleh keluar saat local/debug aktif
         $isDev = !app()->isProduction() && (bool) config('app.debug');
 
         if ($channel === 'telegram') {
-            $telegramToken = env('TELEGRAM_BOT_TOKEN', '');
-            $telegramChatId = env('TELEGRAM_CHAT_ID', $phone);
+            $telegramToken = config('services.telegram.bot_token');
+            $telegramChatId = config('services.telegram.chat_id') ?: $targetPhone;
 
             if (empty($telegramToken)) {
-                $payload = $isDev ? ['dev_otp' => $otpCode] : null;
-                $msg = $isDev
-                    ? 'Telegram token belum diset (Dev Mode OTP: ' . $otpCode . ').'
-                    : 'Layanan Telegram belum dikonfigurasi.';
-                return $this->success($payload, $msg);
+                if ($isDev) {
+                    return $this->success(['dev_otp' => $otpCode], 'Telegram token belum diset (Dev Mode OTP: ' . $otpCode . ').');
+                }
+                return $this->error('Layanan OTP Telegram belum dikonfigurasi.', 503);
             }
 
             try {
-                $response = Http::post("https://api.telegram.org/bot{$telegramToken}/sendMessage", [
+                $response = Http::timeout(10)->post("https://api.telegram.org/bot{$telegramToken}/sendMessage", [
                     'chat_id' => $telegramChatId,
                     'text' => $message,
                     'parse_mode' => 'Markdown'
@@ -202,28 +209,32 @@ class AuthController extends BaseController
                 if ($response->successful()) {
                     $payload = $isDev ? ['dev_otp' => $otpCode] : null;
                     return $this->success($payload, 'OTP berhasil dikirim via Telegram.');
-                } else {
-                    return $this->error('Gagal mengirim Telegram.', 500);
                 }
+
+                \Illuminate\Support\Facades\Log::warning('Telegram OTP send failed', ['status' => $response->status()]);
+                return $this->error('Gagal mengirim kode OTP via Telegram.', 502);
             } catch (\Exception $e) {
-                return $this->error('Terjadi kesalahan koneksi ke server Telegram.', 500);
+                \Illuminate\Support\Facades\Log::error('Telegram OTP exception: ' . $e->getMessage());
+                return $this->error('Terjadi kesalahan koneksi ke server Telegram.', 502);
             }
         }
 
-        // ─── WhatsApp Fonnte ───
-        $fonnteToken = env('FONNTE_TOKEN');
+        // ─── WhatsApp Fonnte (Gunakan config() agar tetap terbaca setelah php artisan optimize) ───
+        $fonnteToken = config('services.fonnte.token');
 
         if (empty($fonnteToken)) {
-            $payload = ['dev_otp' => $otpCode];
-            $msg = 'Layanan WhatsApp belum terhubung. Gunakan OTP: ' . $otpCode;
-            return $this->success($payload, $msg);
+            \Illuminate\Support\Facades\Log::warning('FONNTE_TOKEN is not configured in environment/config.');
+            if ($isDev) {
+                return $this->success(['dev_otp' => $otpCode], 'Layanan WhatsApp belum terhubung. Gunakan OTP: ' . $otpCode);
+            }
+            return $this->error('Layanan OTP WhatsApp belum dikonfigurasi di server. Hubungi administrator.', 503);
         }
 
         try {
-            $response = Http::asForm()->withHeaders([
+            $response = Http::timeout(10)->asForm()->withHeaders([
                 'Authorization' => $fonnteToken,
             ])->post('https://api.fonnte.com/send', [
-                'target' => $phone,
+                'target' => $targetPhone,
                 'message' => $message,
                 'countryCode' => '62',
             ]);
@@ -233,17 +244,25 @@ class AuthController extends BaseController
             if ($response->successful() && isset($responseData['status']) && ($responseData['status'] === true || $responseData['status'] === 'true')) {
                 $payload = $isDev ? ['dev_otp' => $otpCode] : null;
                 return $this->success($payload, 'OTP berhasil dikirim via WhatsApp.');
-            } else {
-                $reason = $responseData['reason'] ?? $responseData['detail'] ?? 'Unknown error';
-                $payload = ['dev_otp' => $otpCode];
-                $msg = 'Gagal kirim WhatsApp (' . $reason . '). Gunakan OTP: ' . $otpCode;
-                return $this->success($payload, $msg);
             }
 
+            $reason = $responseData['reason'] ?? $responseData['detail'] ?? 'Unknown gateway error';
+            \Illuminate\Support\Facades\Log::warning('Fonnte OTP send failed', [
+                'http_status' => $response->status(),
+                'reason' => $reason,
+            ]);
+
+            if ($isDev) {
+                return $this->success(['dev_otp' => $otpCode], 'Gagal kirim WhatsApp (' . $reason . '). Gunakan OTP: ' . $otpCode);
+            }
+
+            return $this->error('Gagal mengirim OTP WhatsApp saat ini. Silakan coba sesaat lagi.', 502);
         } catch (\Exception $e) {
-            $payload = ['dev_otp' => $otpCode];
-            $msg = 'Gangguan gateway WA. Gunakan OTP: ' . $otpCode;
-            return $this->success($payload, $msg);
+            \Illuminate\Support\Facades\Log::error('Fonnte OTP exception: ' . $e->getMessage());
+            if ($isDev) {
+                return $this->success(['dev_otp' => $otpCode], 'Gangguan gateway WA. Gunakan OTP: ' . $otpCode);
+            }
+            return $this->error('Gangguan koneksi ke gateway WhatsApp. Silakan coba sesaat lagi.', 502);
         }
     }
 
@@ -265,9 +284,11 @@ class AuthController extends BaseController
         }
 
         $cachedOtp = Cache::get('otp_' . $request->phone);
-        $isDemoCode = ($request->otp_code === '1234');
+        $allowDemoOtp = (!app()->isProduction() && (bool) config('app.debug'))
+            || ((bool) config('services.expo.allow_demo_otp', false));
+        $isDemoCode = $allowDemoOtp && ($request->otp_code === '1234');
 
-        if (!$isDemoCode && (!$cachedOtp || (string) $cachedOtp !== (string) $request->otp_code)) {
+        if (!$isDemoCode && (!$cachedOtp || !hash_equals((string) $cachedOtp, (string) $request->otp_code))) {
             Cache::put($attemptsKey, $attempts + 1, now()->addMinutes(5));
             $remaining = 5 - ($attempts + 1);
             $msg = $remaining > 0
@@ -298,10 +319,12 @@ class AuthController extends BaseController
     // ─── Update Profil ────────────────────────────────────────────────────────
 public function updateProfile(Request $request)
 {
+    $user = $request->user();
+
     $request->validate([
         'name' => 'required|string|max:255',
-        'phone' => 'nullable|string|max:20',
-        'email' => 'nullable|email|max:255',
+        'phone' => 'nullable|string|max:20|unique:users,phone,' . $user->id,
+        'email' => 'nullable|email|max:255|unique:users,email,' . $user->id,
         'address' => 'nullable|string|max:500',
         'gender' => 'nullable|in:male,female',
         'birth_date' => 'nullable|date',
@@ -310,8 +333,6 @@ public function updateProfile(Request $request)
         'avatar_id' => 'nullable|required_if:avatar_type,dummy|string|in:character_01,character_02,character_03,character_04,character_05,character_06,character_07,character_08,character_09,character_10',
         'frame_id' => 'sometimes|required|in:none,soft,glow,sparkle,gradient',
     ]);
-
-    $user = $request->user();
 
     $data = [];
 

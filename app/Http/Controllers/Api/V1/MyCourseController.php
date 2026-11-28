@@ -10,6 +10,8 @@ use App\Models\Attendance;
 use App\Models\Certificate;
 use Illuminate\Http\Request;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 
 class MyCourseController extends BaseController
@@ -210,11 +212,18 @@ class MyCourseController extends BaseController
 
         $formatted = $contents->map(function ($item) use ($hasUnlocked) {
             $fileUrl = null;
-            if ($item->file_path) {
-                $fileUrl = asset('storage/' . $item->file_path);
+            if ($hasUnlocked && $item->file_path) {
+                if (str_starts_with($item->file_path, 'http://') || str_starts_with($item->file_path, 'https://')) {
+                    $fileUrl = $item->file_path;
+                } elseif (Storage::disk('local')->exists($item->file_path) || Storage::disk('public')->exists($item->file_path)) {
+                    $fileUrl = url(URL::temporarySignedRoute('api.private.media', now()->addMinutes(60), [
+                        'type' => 'content',
+                        'id' => $item->id,
+                    ], false));
+                }
             }
             $targetUrl = $item->content_url ?: $fileUrl;
-            $hasPdf = ($item->type === 'document') || ($fileUrl && str_ends_with(strtolower($fileUrl), '.pdf'));
+            $hasPdf = ($item->type === 'document') || ($item->file_path && str_ends_with(strtolower($item->file_path), '.pdf'));
 
             $fallbackDesc = $hasPdf ? 'Dokumen file modul resmi dari instruktur LPK.' : 'Modul pembelajaran resmi Skilloka.';
             $fallbackContent = $hasPdf
@@ -325,14 +334,26 @@ class MyCourseController extends BaseController
             return $this->success(null, 'Sertifikat belum tersedia. Sertifikat akan diterbitkan oleh LPK setelah menyelesaikan seluruh sesi pelatihan dan evaluasi kelulusan.');
         }
 
+        $certFileUrl = null;
+        if (!empty($certificate->file_url)) {
+            if (str_starts_with($certificate->file_url, 'http://') || str_starts_with($certificate->file_url, 'https://')) {
+                $certFileUrl = $certificate->file_url;
+            } elseif (Storage::disk('local')->exists($certificate->file_url) || Storage::disk('public')->exists($certificate->file_url)) {
+                $certFileUrl = url(URL::temporarySignedRoute('api.private.media', now()->addMinutes(60), [
+                    'type' => 'certificate',
+                    'id' => $certificate->id,
+                ], false));
+            }
+        }
+
         return $this->success([
             'id' => $certificate->id,
             'number' => $certificate->number,
             'certificate_no' => $certificate->number,
             'issue_date' => $certificate->issue_date ? date('d M Y', strtotime($certificate->issue_date)) : date('d M Y'),
             'issued_at' => $certificate->issue_date ? date('d M Y', strtotime($certificate->issue_date)) : date('d M Y'),
-            'file_url' => $certificate->file_url,
-            'download_url' => $certificate->file_url,
+            'file_url' => $certFileUrl,
+            'download_url' => $certFileUrl,
         ], 'Sertifikat berhasil dimuat.');
     }
 }

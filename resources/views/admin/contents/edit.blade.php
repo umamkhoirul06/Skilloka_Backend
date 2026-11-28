@@ -77,7 +77,7 @@
                         <span class="flex items-center gap-2">
                             <i class="fa-solid fa-file text-indigo-600"></i> File tersimpan: {{ basename($content->file_path) }}
                         </span>
-                        <a href="{{ asset('storage/' . $content->file_path) }}" target="_blank" class="text-indigo-600 hover:underline">Unduh File</a>
+                        <a href="{{ route('admin.contents.download', $content->id) }}" target="_blank" class="text-indigo-600 hover:underline">Unduh File</a>
                     </div>
                 @endif
                 <label class="block text-xs font-semibold text-gray-700 mb-1.5">Ganti File Modul (Opsional, PDF/DOCX maks. 20MB)</label>

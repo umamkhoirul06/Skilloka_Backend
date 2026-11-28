@@ -71,9 +71,9 @@ class CertificateController extends Controller
         $booking = Booking::whereIn('course_id', $courses->pluck('id'))
             ->findOrFail($request->booking_id);
 
-        $fileUrl = 'certificates/' . Str::slug($request->number) . '.pdf';
+        $fileUrl = 'private_certificates/' . Str::slug($request->number) . '.pdf';
         if ($request->hasFile('file')) {
-            $path = $request->file('file')->store('certificates', 'public');
+            $path = $request->file('file')->store('private_certificates', 'local');
             $fileUrl = $path;
         }
 
@@ -118,8 +118,13 @@ class CertificateController extends Controller
         $certificate = Certificate::whereIn('course_id', $courses->pluck('id'))
             ->findOrFail($id);
 
-        if ($certificate->file_url && Storage::disk('public')->exists($certificate->file_url)) {
-            Storage::disk('public')->delete($certificate->file_url);
+        if ($certificate->file_url) {
+            if (Storage::disk('local')->exists($certificate->file_url)) {
+                Storage::disk('local')->delete($certificate->file_url);
+            }
+            if (Storage::disk('public')->exists($certificate->file_url)) {
+                Storage::disk('public')->delete($certificate->file_url);
+            }
         }
 
         $certificate->delete();

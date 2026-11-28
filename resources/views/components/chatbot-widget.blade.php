@@ -419,7 +419,12 @@
     }
 
     function escapeHtml(str) {
-        return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
     }
 
     function formatChatText(str) {
@@ -428,8 +433,14 @@
         // Convert bold: **text**
         escaped = escaped.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
 
-        // Convert links: [text](url)
-        escaped = escaped.replace(/\[(.*?)\]\((.*?)\)/g, '<a href="$2">$1</a>');
+        // Convert links: [text](url) dengan validasi skema URL ketat (anti javascript: XSS)
+        escaped = escaped.replace(/\[([^\]]+)\]\(([^)]+)\)/g, function(_, label, rawUrl) {
+            const trimmed = rawUrl.trim();
+            if (/^(https?:\/\/|\/(?!\/))/i.test(trimmed)) {
+                return `<a href="${trimmed}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+            }
+            return label;
+        });
 
         // Convert newlines to <br>
         escaped = escaped.replace(/\n/g, '<br>');

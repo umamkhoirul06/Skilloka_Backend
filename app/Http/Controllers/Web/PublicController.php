@@ -186,7 +186,9 @@ class PublicController extends Controller
             $q->where('status', 'active')->orWhere('status', 'open');
         }, 'contents' => function ($q) {
             $q->where('is_published', true)->orderBy('order_index', 'asc');
-        }])->findOrFail($id);
+        }])
+            ->where('is_active', true)
+            ->findOrFail($id);
 
         $relatedCourses = Course::where('category_id', $course->category_id)
             ->where('id', '!=', $course->id)
@@ -229,7 +231,12 @@ class PublicController extends Controller
     {
         $lpk = Lpk::with(['courses' => function ($q) {
             $q->where('is_active', true)->with('category');
-        }])->findOrFail($id);
+        }])
+            ->where(function ($q) {
+                $q->where('status_verifikasi', 'approved')
+                  ->orWhere('is_verified', true);
+            })
+            ->findOrFail($id);
 
         return view('public.lpk_detail', compact('lpk'));
     }

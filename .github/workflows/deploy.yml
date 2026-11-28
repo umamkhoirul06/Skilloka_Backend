@@ -10,10 +10,22 @@ env:
 
 jobs:
   test:
-    name: Run Tests
+    name: Security & Syntax Checks
     runs-on: ubuntu-latest
     steps:
-      - run: echo "✅ Testing dilewati (Bypassed) agar langsung Deploy ke VPS Azure!"
+      - uses: actions/checkout@v4
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+      - name: PHP Syntax Lint
+        run: find app config routes database -name "*.php" -print0 | xargs -0 -n1 php -l
+      - name: Verify Sensitive Files Not Committed
+        run: |
+          if git ls-files .env .env.production "*.key" "*.pem" | grep -q .; then
+            echo "❌ Sensitive file tracked in Git!"
+            exit 1
+          fi
 
   build-and-push:
     name: Build & Push Docker Image

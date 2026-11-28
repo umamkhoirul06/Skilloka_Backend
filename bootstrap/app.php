@@ -18,9 +18,19 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware) {
 
-        // 🔥 INI JURUS PAMUNGKASNYA: Agar Laravel percaya pada Nginx Proxy & Cloudflare
-        // TANPA INI, LOGIN AKAN LOOPING TERUS!
-        $middleware->trustProxies(at: '*');
+        // Percayai header proxy hanya dari reverse proxy internal (Nginx/Docker/localhost), bukan IP publik acak
+        $trustedProxiesEnv = env('TRUSTED_PROXIES', '');
+        $trustedProxies = !empty($trustedProxiesEnv)
+            ? array_values(array_filter(array_map('trim', explode(',', $trustedProxiesEnv))))
+            : ['127.0.0.1', '::1', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'];
+
+        $middleware->trustProxies(
+            at: $trustedProxies,
+            headers: Request::HEADER_X_FORWARDED_FOR |
+                Request::HEADER_X_FORWARDED_HOST |
+                Request::HEADER_X_FORWARDED_PORT |
+                Request::HEADER_X_FORWARDED_PROTO
+        );
 
         $middleware->use([
             \Illuminate\Http\Middleware\HandleCors::class,

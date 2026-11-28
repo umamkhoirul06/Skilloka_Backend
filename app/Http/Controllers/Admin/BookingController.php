@@ -107,7 +107,8 @@ class BookingController extends Controller
                 ->with('success', 'Booking berhasil dibuat, menunggu konfirmasi.');
         } catch (\Exception $e) {
             DB::rollBack();
-            return back()->withErrors(['error' => $e->getMessage()]);
+            \Illuminate\Support\Facades\Log::error('Admin booking store failed', ['error' => $e->getMessage()]);
+            return back()->withErrors(['error' => 'Gagal membuat booking. Silakan periksa kembali data yang dimasukkan.']);
         }
     }
 
@@ -122,11 +123,11 @@ class BookingController extends Controller
         DB::beginTransaction();
         try {
             if ($request->status == 'confirmed' || $request->status == 'Selesai') {
-                $qrPath = 'qrs/booking_' . $booking->id . '.png';
+                $qrPath = 'private_qrs/booking_' . $booking->id . '.png';
                 $qrData = "SKILLOKA-PAYMENT-ID:" . $booking->id;
 
                 try {
-                    Storage::disk('public')->put(
+                    Storage::disk('local')->put(
                         $qrPath,
                         QrCode::format('png')->size(300)->generate($qrData)
                     );
@@ -164,7 +165,8 @@ class BookingController extends Controller
             return back()->with('success', 'Status booking berhasil diperbarui.');
         } catch (\Exception $e) {
             DB::rollBack();
-            return back()->withErrors(['error' => 'Gagal: ' . $e->getMessage()]);
+            \Illuminate\Support\Facades\Log::error('Admin booking updateStatus failed', ['error' => $e->getMessage()]);
+            return back()->withErrors(['error' => 'Gagal memperbarui status booking. Silakan coba lagi.']);
         }
     }
 

@@ -223,11 +223,11 @@ class VerificationController extends Controller
 
             DB::rollBack();
 
-
+            \Illuminate\Support\Facades\Log::error('LPK verification approve failed', ['error' => $e->getMessage()]);
 
             return back()->withErrors([
 
-                'error' => $e->getMessage()
+                'error' => 'Gagal memverifikasi LPK. Silakan coba beberapa saat lagi.'
 
             ]);
         }
@@ -347,11 +347,11 @@ class VerificationController extends Controller
 
             DB::rollBack();
 
-
+            \Illuminate\Support\Facades\Log::error('LPK verification reject failed', ['error' => $e->getMessage()]);
 
             return back()->withErrors([
 
-                'error' => $e->getMessage()
+                'error' => 'Gagal menolak pengajuan LPK. Silakan coba beberapa saat lagi.'
 
             ]);
         }

@@ -146,7 +146,7 @@ Route::middleware(['auth', 'role:admin_lpk', 'tenant'])
             ]);
         Route::resource('banners', BannerController::class);
         Route::get('/dashboard/report/pdf', [AdminDashboardController::class, 'exportPdf'])
-            ->name('admin.dashboard.pdf');
+            ->name('dashboard.report.pdf');
         Route::resource('bookings', BookingController::class)->except(['edit', 'update']);
         Route::patch('/bookings/{booking}/status', [BookingController::class, 'updateStatus'])->name('bookings.status');
         /*
@@ -169,6 +169,7 @@ Route::middleware(['auth', 'role:admin_lpk', 'tenant'])
         Route::resource('course-schedules', CourseScheduleController::class);
 
         // Content / Materi Kursus
+        Route::get('/contents/{id}/download', [ContentController::class, 'download'])->name('contents.download');
         Route::resource('contents', ContentController::class);
 
         // Presensi / Absensi Siswa

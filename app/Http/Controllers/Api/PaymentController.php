@@ -103,28 +103,43 @@ class PaymentController extends Controller
 
             return response()->json([
                 'status' => 'error',
-                'message' => 'Transaksi belum dapat dibuat: ' . $e->getMessage(),
+                'message' => 'Transaksi belum dapat dibuat saat ini. Silakan coba beberapa saat lagi.',
             ], 500);
         }
     }
 
     /**
-     * Pembayaran dummy untuk pengembangan.
-     * Hanya untuk akun pemilik booking yang belum dibayar.
+     * Pembayaran simulasi untuk presentasi Demo / Expo.
+     * Di production hanya aktif jika ALLOW_DEMO_PAYMENT=true di konfigurasi server
+     * (dan memvalidasi EXPO_DEMO_SECRET jika dikonfigurasi).
      */
     public function confirmDummy(Request $request)
     {
-        // 🔒 Izinkan bypass pembayaran untuk simulasi demo / expo testing
-        if (app()->isProduction() && !$request->boolean('is_demo') && $request->header('X-Demo-Mode') !== 'true') {
-            return response()->json([
-                'status' => 'error',
-                'message' => 'Fitur pembayaran dummy dinonaktifkan di environment production.',
-            ], 403);
+        $allowDemoInProd = (bool) config('services.expo.allow_demo_payment', false);
+        $demoSecret = (string) config('services.expo.demo_secret', '');
+
+        if (app()->isProduction()) {
+            if (!$allowDemoInProd) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Fitur pembayaran simulasi dinonaktifkan di environment production.',
+                ], 403);
+            }
+
+            if ($demoSecret !== '') {
+                $providedSecret = (string) $request->header('X-Expo-Demo-Secret', '');
+                if (!hash_equals($demoSecret, $providedSecret)) {
+                    return response()->json([
+                        'status' => 'error',
+                        'message' => 'Akses mode demo ditolak (Demo secret tidak valid).',
+                    ], 403);
+                }
+            }
         }
 
         $validated = $request->validate([
             'booking_id' => ['required', 'string', 'exists:bookings,id'],
-            'method' => ['required', 'string'],
+            'method' => ['required', 'string', 'max:50'],
         ]);
 
         $user = $request->user();
@@ -136,14 +151,23 @@ class PaymentController extends Controller
                     ->lockForUpdate()
                     ->firstOrFail();
 
-                $qrPath = 'qrs/booking_' . $booking->id . '.png';
+                $alreadyPaid = in_array(strtolower((string) $booking->status), ['selesai', 'confirmed', 'paid'], true)
+                    || Payment::where('booking_id', $booking->id)->where('status', 'success')->exists();
+
+                if ($alreadyPaid) {
+                    abort(422, 'Booking ini sudah lunas atau diselesaikan sebelumnya.');
+                }
+
+                $qrPath = 'private_qrs/booking_' . $booking->id . '.png';
                 $qrData = "SKILLOKA-PAYMENT-ID:" . $booking->id;
                 try {
-                    \Illuminate\Support\Facades\Storage::disk('public')->put(
+                    \Illuminate\Support\Facades\Storage::disk('local')->put(
                         $qrPath,
                         \SimpleSoftwareIO\QrCode\Facades\QrCode::format('png')->size(300)->generate($qrData)
                     );
-                } catch (\Throwable $qrEx) {}
+                } catch (\Throwable $qrEx) {
+                    Log::warning('Gagal generate QR Code demo payment', ['error' => $qrEx->getMessage()]);
+                }
 
                 $payment = Payment::updateOrCreate(
                     ['booking_id' => $booking->id],
@@ -165,6 +189,11 @@ class PaymentController extends Controller
                     'payment_method' => $validated['method'],
                     'status_belajar' => 'sedang_belajar',
                     'qr_code_url' => $qrPath,
+                ]);
+
+                Log::info('Expo demo payment executed', [
+                    'user_id' => $user->id,
+                    'booking_id' => $booking->id,
                 ]);
 
                 return $payment;

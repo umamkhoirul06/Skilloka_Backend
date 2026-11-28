@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 use App\Models\User;
@@ -359,8 +360,7 @@ class AdminAuthController extends Controller
 
                     'phone' => $request->phone,
 
-                    'email' => $request->lpk_email
-                        ?? $request->email,
+                    'email' => $request->lpk_email,
 
                     'instagram' => $request->instagram,
 
@@ -408,7 +408,7 @@ class AdminAuthController extends Controller
 
             DB::rollBack();
 
-
+            Log::error('LPK registration failed', ['error' => $e->getMessage()]);
 
             return back()
 
@@ -416,7 +416,7 @@ class AdminAuthController extends Controller
 
                 ->withErrors([
 
-                    'error' => $e->getMessage()
+                    'error' => 'Terjadi kesalahan saat memproses pendaftaran LPK. Silakan periksa data Anda dan coba lagi.'
 
                 ]);
         }

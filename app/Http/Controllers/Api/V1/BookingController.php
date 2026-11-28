@@ -9,6 +9,9 @@ use App\Models\CourseSchedule;
 use App\Models\Course;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 
 class BookingController extends BaseController
@@ -48,6 +51,14 @@ class BookingController extends BaseController
             'cancelled' => 'cancelled',
         ];
 
+        $qrSignedUrl = null;
+        if ($booking->qr_code_url && (Storage::disk('local')->exists($booking->qr_code_url) || Storage::disk('public')->exists($booking->qr_code_url))) {
+            $qrSignedUrl = url(URL::temporarySignedRoute('api.private.media', now()->addMinutes(60), [
+                'type' => 'qr',
+                'id' => $booking->id,
+            ], false));
+        }
+
         return $this->success([
             'id' => $booking->id,
             'code' => $booking->code ?? $booking->id,
@@ -55,7 +66,7 @@ class BookingController extends BaseController
             'mapped_status' => $statusMap[$booking->status] ?? $booking->status,
             'amount' => (float) $booking->total_price,
             'total_price' => (float) $booking->total_price,
-            'qr_code_url' => $booking->qr_code_url ? asset('storage/' . $booking->qr_code_url) : null,
+            'qr_code_url' => $qrSignedUrl,
             'course' => optional($booking->schedule)->course ?? $booking->course,
             'schedule' => $booking->schedule,
             'payment' => $booking->payment,
@@ -148,7 +159,8 @@ class BookingController extends BaseController
 
         } catch (\Exception $e) {
             DB::rollBack();
-            return $this->error('Gagal membuat booking: ' . $e->getMessage(), 500);
+            Log::error('API booking store failed', ['error' => $e->getMessage()]);
+            return $this->error('Gagal membuat booking saat ini. Silakan coba lagi.', 500);
         }
     }
 

@@ -23,7 +23,7 @@ class AuthController extends Controller
             if ($user->hasRole('admin_lpk')) {
 
                 // ❌ CEK STATUS APPROVAL
-                if ($user->status !== 'approved') {
+                if (!in_array($user->status, ['active', 'approved'], true)) {
 
                     Auth::logout();
 

@@ -103,23 +103,32 @@ class StudentController extends Controller
 
     /**
      * UPDATE STUDENT
+     * Admin LPK hanya dapat memperbarui nama tampilan siswa (bukan email/password global).
      */
     public function update(Request $request, User $student)
     {
         $this->verifyStudentAccess($student);
 
-        $validated = $request->validate([
-            'name' => 'required|string|max:255',
-            'email' => 'required|email|unique:users,email,' . $student->id,
-            'phone' => 'nullable|string|max:20',
-        ]);
+        $user = Auth::user();
 
-        if ($request->filled('password')) {
-            $request->validate([
-                'password' => 'required|string|min:8|confirmed',
+        if ($user->hasRole('super_admin')) {
+            $validated = $request->validate([
+                'name' => 'required|string|max:255',
+                'email' => 'required|email|unique:users,email,' . $student->id,
+                'phone' => 'nullable|string|max:20|unique:users,phone,' . $student->id,
             ]);
 
-            $validated['password'] = Hash::make($request->password);
+            if ($request->filled('password')) {
+                $request->validate([
+                    'password' => 'required|string|min:8|confirmed',
+                ]);
+                $validated['password'] = Hash::make($request->password);
+            }
+        } else {
+            // Admin LPK tidak diizinkan mengubah email, nomor login, atau password akun global siswa
+            $validated = $request->validate([
+                'name' => 'required|string|max:255',
+            ]);
         }
 
         $student->update($validated);
@@ -157,13 +166,14 @@ class StudentController extends Controller
 
     /**
      * DELETE STUDENT
+     * Penghapusan akun global siswa dibatasi hanya untuk Super Admin.
      */
     public function destroy(User $student)
     {
-        $this->verifyStudentAccess($student);
+        if (!Auth::user()->hasRole('super_admin')) {
+            abort(403, 'Admin LPK tidak diizinkan menghapus akun global siswa.');
+        }
 
-        // Menghapus akun siswa tetap mengikuti mekanisme SoftDeletes
-        // yang sudah digunakan pada model User.
         $student->delete();
 
         return redirect()

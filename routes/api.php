@@ -17,6 +17,9 @@ use App\Http\Controllers\Api\FavoriteController;
 use App\Http\Controllers\Api\PaymentController;
 use App\Http\Controllers\Api\V1\ChatbotController;
 use App\Http\Controllers\Admin\ProfileController;
+use App\Models\Booking;
+use App\Models\Certificate;
+use App\Models\CourseContent;
 
 // ==========================================
 // 1. PUBLIC ROUTES (Tanpa Token / Bebas Akses)
@@ -50,15 +53,62 @@ Route::post('/chatbot/messages', [ChatbotController::class, 'sendMessage'])->mid
 Route::post('/chatbot/message', [ChatbotController::class, 'sendMessage'])->middleware('throttle:20,1');
 
 // ==========================================
-// 1.5. MEDIA / STORAGE (Dilindungi dari Directory Traversal & Dioptimasi Cache)
+// 1.5. MEDIA / STORAGE (Dilindungi dari Directory Traversal, Kebocoran Asset Privat & Dioptimasi Cache)
 // ==========================================
+Route::get('/private-media/{type}/{id}', function (string $type, string $id) {
+    if (!in_array($type, ['content', 'certificate', 'qr'], true)) {
+        abort(404);
+    }
+
+    $path = match ($type) {
+        'content' => CourseContent::findOrFail($id)->file_path,
+        'certificate' => Certificate::findOrFail($id)->file_url,
+        'qr' => Booking::findOrFail($id)->qr_code_url,
+    };
+
+    if (empty($path) || str_contains($path, '..') || str_contains($path, "\0")) {
+        abort(404);
+    }
+
+    $disk = Storage::disk('local')->exists($path)
+        ? Storage::disk('local')
+        : (Storage::disk('public')->exists($path) ? Storage::disk('public') : null);
+
+    if (!$disk) {
+        abort(404, 'File tidak ditemukan.');
+    }
+
+    return $disk->response($path, basename($path), [
+        'X-Content-Type-Options' => 'nosniff',
+        'Cache-Control' => 'private, max-age=300',
+    ]);
+})->name('api.private.media')->middleware('signed:relative');
+
 Route::get('/media/{path}', function ($path) {
-    // 🔒 OWASP A01: Mencegah Path Traversal
-    if (str_contains($path, '..') || str_contains($path, "\0") || str_starts_with($path, '/') || str_starts_with($path, '\\')) {
+    // 🔒 OWASP A01: Mencegah Path Traversal & Akses Dotfiles
+    if (
+        str_contains($path, '..') ||
+        str_contains($path, "\0") ||
+        str_starts_with($path, '/') ||
+        str_starts_with($path, '\\') ||
+        str_starts_with(ltrim($path, '/'), '.') ||
+        str_contains($path, '/.')
+    ) {
         return response()->json([
             'success' => false,
             'message' => 'Akses ditolak (Path traversal terdeteksi).',
         ], 403);
+    }
+
+    // 🔒 OWASP A01 / A02: Blokir akses langsung ke materi berbayar, sertifikat, dan QR privat tanpa signed URL
+    $normalized = ltrim(str_replace('\\', '/', $path), '/');
+    foreach (['course_contents/', 'private_contents/', 'certificates/', 'private_certificates/', 'qrs/', 'private_qrs/'] as $protectedPrefix) {
+        if (str_starts_with($normalized, $protectedPrefix)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Akses ditolak. Dokumen ini memerlukan tautan terautentikasi.',
+            ], 403);
+        }
     }
 
     if (!Storage::disk('public')->exists($path)) {
@@ -74,13 +124,8 @@ Route::get('/media/{path}', function ($path) {
     // ⚡ Performa: Cache-Control agar mobile tidak mendownload ulang gambar yang sama
     return response($file, 200)
         ->header('Content-Type', $mimeType)
-        ->header('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400')
-        ->header('Access-Control-Allow-Origin', '*')
-        ->header('Access-Control-Allow-Methods', 'GET, OPTIONS')
-        ->header(
-            'Access-Control-Allow-Headers',
-            'Origin, Content-Type, Accept, Authorization'
-        );
+        ->header('X-Content-Type-Options', 'nosniff')
+        ->header('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
 })->where('path', '.*');
 
 // ==========================================

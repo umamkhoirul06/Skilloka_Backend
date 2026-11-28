@@ -12,7 +12,7 @@ class CheckUserApproved
     {
         $user = Auth::user();
 
-        if ($user && $user->hasRole('admin_lpk') && $user->status !== 'approved') {
+        if ($user && $user->hasRole('admin_lpk') && !in_array($user->status, ['active', 'approved'], true)) {
             Auth::logout();
 
             return redirect()->route('admin.login')
