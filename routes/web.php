@@ -251,3 +251,14 @@ Route::middleware(['auth', 'role:super_admin'])
         // Kategori Kursus
         Route::resource('categories', SuperCategoryController::class);
     });
+
+// ─── Unduh File APK Aplikasi Mobile ───
+Route::get('/download/apk', function () {
+    $apkPath = public_path('downloads/skilloka.apk');
+    if (file_exists($apkPath)) {
+        return response()->download($apkPath, 'Skilloka.apk', [
+            'Content-Type' => 'application/vnd.android.package-archive',
+        ]);
+    }
+    return redirect('https://t.me/+sf73Wd3ah4U4ZGQ9');
+})->name('download.apk');

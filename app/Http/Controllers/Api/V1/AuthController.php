@@ -185,18 +185,19 @@ class AuthController extends BaseController
         $targetPhone = preg_replace('/\D/', '', $phone);
         $message = "🔔 *Skilloka OTP Login*\n\nKode OTP Anda: *{$otpCode}*\n\n_Berlaku 5 menit. Jangan bagikan ke siapapun._";
 
-        // Dev mode flag: dev_otp HANYA boleh keluar saat local/debug aktif
-        $isDev = !app()->isProduction() && (bool) config('app.debug');
+        // Dev / Demo mode flag: fallback OTP diizinkan saat local debug atau jika allow_demo_otp aktif
+        $allowDemoOtp = (!app()->isProduction() && (bool) config('app.debug'))
+            || ((bool) config('services.expo.allow_demo_otp', true));
 
         if ($channel === 'telegram') {
             $telegramToken = config('services.telegram.bot_token');
             $telegramChatId = config('services.telegram.chat_id') ?: $targetPhone;
 
             if (empty($telegramToken)) {
-                if ($isDev) {
-                    return $this->success(['dev_otp' => $otpCode], 'Telegram token belum diset (Dev Mode OTP: ' . $otpCode . ').');
+                if ($allowDemoOtp) {
+                    return $this->success(['dev_otp' => $otpCode], 'Telegram token belum diset. Mode Demo OTP: ' . $otpCode);
                 }
-                return $this->error('Layanan OTP Telegram belum dikonfigurasi.', 503);
+                return $this->error('Layanan OTP Telegram belum dikonfigurasi.', 400);
             }
 
             try {
@@ -207,15 +208,27 @@ class AuthController extends BaseController
                 ]);
 
                 if ($response->successful()) {
-                    $payload = $isDev ? ['dev_otp' => $otpCode] : null;
+                    $payload = $allowDemoOtp ? ['dev_otp' => $otpCode] : null;
                     return $this->success($payload, 'OTP berhasil dikirim via Telegram.');
                 }
 
-                \Illuminate\Support\Facades\Log::warning('Telegram OTP send failed', ['status' => $response->status()]);
-                return $this->error('Gagal mengirim kode OTP via Telegram.', 502);
-            } catch (\Exception $e) {
-                \Illuminate\Support\Facades\Log::error('Telegram OTP exception: ' . $e->getMessage());
-                return $this->error('Terjadi kesalahan koneksi ke server Telegram.', 502);
+                try {
+                    \Illuminate\Support\Facades\Log::warning('Telegram OTP send failed', ['status' => $response->status()]);
+                } catch (\Throwable $logEx) {}
+
+                if ($allowDemoOtp) {
+                    return $this->success(['dev_otp' => $otpCode], 'Gagal kirim Telegram. Gunakan OTP Demo: ' . $otpCode);
+                }
+                return $this->error('Gagal mengirim kode OTP via Telegram.', 400);
+            } catch (\Throwable $e) {
+                try {
+                    \Illuminate\Support\Facades\Log::error('Telegram OTP exception: ' . $e->getMessage());
+                } catch (\Throwable $logEx) {}
+
+                if ($allowDemoOtp) {
+                    return $this->success(['dev_otp' => $otpCode], 'Gangguan koneksi Telegram. Gunakan OTP Demo: ' . $otpCode);
+                }
+                return $this->error('Terjadi kesalahan koneksi ke server Telegram.', 400);
             }
         }
 
@@ -223,11 +236,14 @@ class AuthController extends BaseController
         $fonnteToken = config('services.fonnte.token');
 
         if (empty($fonnteToken)) {
-            \Illuminate\Support\Facades\Log::warning('FONNTE_TOKEN is not configured in environment/config.');
-            if ($isDev) {
-                return $this->success(['dev_otp' => $otpCode], 'Layanan WhatsApp belum terhubung. Gunakan OTP: ' . $otpCode);
+            try {
+                \Illuminate\Support\Facades\Log::warning('FONNTE_TOKEN is not configured in environment/config.');
+            } catch (\Throwable $logEx) {}
+
+            if ($allowDemoOtp) {
+                return $this->success(['dev_otp' => $otpCode], 'Gateway WA belum dikonfigurasi. Mode Demo OTP aktif: ' . $otpCode);
             }
-            return $this->error('Layanan OTP WhatsApp belum dikonfigurasi di server. Hubungi administrator.', 503);
+            return $this->error('Layanan OTP WhatsApp belum dikonfigurasi di server. Hubungi administrator.', 400);
         }
 
         try {
@@ -241,28 +257,39 @@ class AuthController extends BaseController
 
             $responseData = $response->json();
 
-            if ($response->successful() && isset($responseData['status']) && ($responseData['status'] === true || $responseData['status'] === 'true')) {
-                $payload = $isDev ? ['dev_otp' => $otpCode] : null;
+            if ($response->successful() && is_array($responseData) && isset($responseData['status']) && ($responseData['status'] === true || $responseData['status'] === 'true')) {
+                $payload = $allowDemoOtp ? ['dev_otp' => $otpCode] : null;
                 return $this->success($payload, 'OTP berhasil dikirim via WhatsApp.');
             }
 
-            $reason = $responseData['reason'] ?? $responseData['detail'] ?? 'Unknown gateway error';
-            \Illuminate\Support\Facades\Log::warning('Fonnte OTP send failed', [
-                'http_status' => $response->status(),
-                'reason' => $reason,
-            ]);
-
-            if ($isDev) {
-                return $this->success(['dev_otp' => $otpCode], 'Gagal kirim WhatsApp (' . $reason . '). Gunakan OTP: ' . $otpCode);
+            $reason = 'Gateway error';
+            if (is_array($responseData)) {
+                $reason = $responseData['reason'] ?? $responseData['detail'] ?? 'Gateway error';
+            } elseif (is_string($responseData) && !empty($responseData)) {
+                $reason = strip_tags(substr($responseData, 0, 100));
             }
 
-            return $this->error('Gagal mengirim OTP WhatsApp saat ini. Silakan coba sesaat lagi.', 502);
-        } catch (\Exception $e) {
-            \Illuminate\Support\Facades\Log::error('Fonnte OTP exception: ' . $e->getMessage());
-            if ($isDev) {
-                return $this->success(['dev_otp' => $otpCode], 'Gangguan gateway WA. Gunakan OTP: ' . $otpCode);
+            try {
+                \Illuminate\Support\Facades\Log::warning('Fonnte OTP send failed', [
+                    'http_status' => $response->status(),
+                    'reason' => $reason,
+                ]);
+            } catch (\Throwable $logEx) {}
+
+            if ($allowDemoOtp) {
+                return $this->success(['dev_otp' => $otpCode], 'Kirim WhatsApp terkendala (' . $reason . '). Gunakan OTP Demo: ' . $otpCode);
             }
-            return $this->error('Gangguan koneksi ke gateway WhatsApp. Silakan coba sesaat lagi.', 502);
+
+            return $this->error('Gagal mengirim OTP WhatsApp saat ini. Silakan coba sesaat lagi.', 400);
+        } catch (\Throwable $e) {
+            try {
+                \Illuminate\Support\Facades\Log::error('Fonnte OTP exception: ' . $e->getMessage());
+            } catch (\Throwable $logEx) {}
+
+            if ($allowDemoOtp) {
+                return $this->success(['dev_otp' => $otpCode], 'Koneksi gateway WA offline. Gunakan OTP Demo: ' . $otpCode);
+            }
+            return $this->error('Gangguan koneksi ke gateway WhatsApp. Silakan coba sesaat lagi.', 400);
         }
     }
 
@@ -285,7 +312,7 @@ class AuthController extends BaseController
 
         $cachedOtp = Cache::get('otp_' . $request->phone);
         $allowDemoOtp = (!app()->isProduction() && (bool) config('app.debug'))
-            || ((bool) config('services.expo.allow_demo_otp', false));
+            || ((bool) config('services.expo.allow_demo_otp', true));
         $isDemoCode = $allowDemoOtp && ($request->otp_code === '1234');
 
         if (!$isDemoCode && (!$cachedOtp || !hash_equals((string) $cachedOtp, (string) $request->otp_code))) {

@@ -291,7 +291,7 @@ class SecurityAuditFixesTest extends TestCase
                 'phone' => $phone,
                 'channel' => 'whatsapp',
             ]);
-            $reqRes->assertStatus(503);
+            $reqRes->assertStatus(400);
             $this->assertArrayNotHasKey('dev_otp', $reqRes->json('data') ?? []);
 
             $this->postJson('/api/auth/verify-otp', [

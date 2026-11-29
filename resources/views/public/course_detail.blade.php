@@ -183,18 +183,31 @@
 
                 <!-- Booking CTA -->
                 <div class="pt-4 border-t border-slate-100 space-y-3">
-                    <div class="p-4 rounded-2xl bg-brand-50 border border-brand-100 text-brand-900 text-xs space-y-2">
-                        <div class="font-bold flex items-center gap-1.5 text-brand-700">
-                            <i class="fa-solid fa-mobile-screen"></i> Booking Melalui Aplikasi Mobile
+                    <div class="p-4 rounded-2xl bg-gradient-to-br from-blue-50 to-indigo-50 border border-blue-100 text-slate-800 text-xs space-y-2">
+                        <div class="font-bold flex items-center gap-1.5 text-blue-800">
+                            <i class="fa-solid fa-mobile-screen text-sm text-blue-600"></i> Booking Melalui Aplikasi Mobile
                         </div>
                         <p class="text-slate-600 leading-relaxed text-[11px]">
-                            Booking jadwal, pemilihan paket langganan, dan pembayaran terverifikasi dilakukan melalui aplikasi mobile Skilloka.
+                            Booking jadwal, pemilihan paket, dan pembayaran resmi dilakukan melalui aplikasi mobile Skilloka. Unduh aplikasi Android (APK) untuk melanjutkan pendaftaran.
                         </p>
                     </div>
 
-                    <a href="https://wa.me/62895405193300?text=Halo%20Admin%20Skilloka,%20saya%20tertarik%20dengan%20kursus%20{{ urlencode($course->title) }}" target="_blank" class="shiny-btn shiny-btn-emerald bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white w-full py-3.5 rounded-xl font-bold text-xs shadow-md shadow-emerald-600/20 flex items-center justify-center gap-2 transition">
-                        <i class="fa-brands fa-whatsapp text-sm"></i>
-                        <span>Konsultasi / Daftar Kursus</span>
+                    <!-- Tombol Utama: Telegram Official APK Download -->
+                    <a href="https://t.me/+sf73Wd3ah4U4ZGQ9" target="_blank" rel="noopener noreferrer" class="shiny-btn bg-sky-500 hover:bg-sky-600 active:bg-sky-700 text-white w-full py-3.5 rounded-xl font-bold text-xs shadow-md shadow-sky-500/25 flex items-center justify-center gap-2 transition group">
+                        <i class="fa-brands fa-telegram text-base transition-transform group-hover:scale-110"></i>
+                        <span>Download APK via Telegram</span>
+                    </a>
+
+                    <!-- Tombol Alternatif: Direct Download File APK -->
+                    <a href="{{ route('download.apk') }}" class="w-full py-2.5 px-3 rounded-xl border border-slate-200 hover:border-slate-300 hover:bg-slate-50 text-slate-700 text-[11px] font-semibold flex items-center justify-center gap-2 transition">
+                        <i class="fa-solid fa-cloud-arrow-down text-slate-500"></i>
+                        <span>Download File APK Langsung (.apk)</span>
+                    </a>
+
+                    <!-- Tombol Konsultasi WhatsApp -->
+                    <a href="https://wa.me/62895405193300?text=Halo%20Admin%20Skilloka,%20saya%20tertarik%20dengan%20kursus%20{{ urlencode($course->title) }}" target="_blank" rel="noopener noreferrer" class="w-full py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-semibold flex items-center justify-center gap-2 transition">
+                        <i class="fa-brands fa-whatsapp text-sm text-emerald-600"></i>
+                        <span>Konsultasi via WhatsApp</span>
                     </a>
                 </div>
 

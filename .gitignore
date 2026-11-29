@@ -5,6 +5,7 @@
 /public/storage
 /storage/*.key
 /vendor
+/scratch_check.php
 .env
 .env.backup
 .env.production
