@@ -7,6 +7,7 @@ use Illuminate\Http\Request;
 use App\Models\Banner;
 use App\Models\Lpk;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 
 class BannerController extends Controller
@@ -50,6 +51,8 @@ class BannerController extends Controller
             'is_active' => $request->has('is_active'),
         ]);
 
+        Cache::forget('api_active_banners');
+
         return redirect()->route('admin.banners.index')->with('success', 'Banner berhasil ditambahkan!');
     }
 
@@ -84,6 +87,8 @@ class BannerController extends Controller
         $banner->is_active = $request->has('is_active');
         $banner->save();
 
+        Cache::forget('api_active_banners');
+
         return redirect()->route('admin.banners.index')->with('success', 'Banner berhasil diperbarui!');
     }
 
@@ -98,6 +103,7 @@ class BannerController extends Controller
         }
 
         $banner->delete();
+        Cache::forget('api_active_banners');
         return redirect()->route('admin.banners.index')->with('success', 'Banner berhasil dihapus!');
     }
 }

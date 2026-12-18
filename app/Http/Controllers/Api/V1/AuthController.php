@@ -136,11 +136,11 @@ class AuthController extends BaseController
         
         // Hitung kursus yang sudah di-ACC (Lunas)
         $activeBookingsCount = \App\Models\Booking::where('user_id', $user->id)
-            ->where('status', 'Selesai') 
+            ->whereIn('status', ['Selesai', 'confirmed', 'paid', 'completed'])
             ->count();
             
-        // Hitung sertifikat (asumsi logic sertifikat Anda)
-        $certificatesCount = 0; // Sesuaikan logic sertifikat Anda jika ada
+        // Hitung sertifikat yang dimiliki user
+        $certificatesCount = \App\Models\Certificate::where('user_id', $user->id)->count();
 
         $userData = new UserResource($user);
         $data = $userData->toArray($request);

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin\SuperAdmin;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use App\Models\Category;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 
 class CategoryController extends Controller
@@ -35,6 +36,8 @@ class CategoryController extends Controller
             'order' => $request->order ?? 0,
         ]);
 
+        Cache::forget('api_categories_list');
+
         return redirect()->route('super.categories.index')->with('success', 'Kategori baru berhasil ditambahkan.');
     }
 
@@ -57,6 +60,8 @@ class CategoryController extends Controller
             'order' => $request->order ?? $category->order,
         ]);
 
+        Cache::forget('api_categories_list');
+
         return redirect()->route('super.categories.index')->with('success', 'Kategori berhasil diperbarui.');
     }
 
@@ -69,6 +74,7 @@ class CategoryController extends Controller
         }
 
         $category->delete();
+        Cache::forget('api_categories_list');
 
         return redirect()->route('super.categories.index')->with('success', 'Kategori berhasil dihapus.');
     }

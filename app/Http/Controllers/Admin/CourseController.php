@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use App\Models\Course;
 use App\Models\Category;
@@ -128,6 +129,7 @@ class CourseController extends Controller
                     'order' => (Category::max('order') ?? 0) + 1,
                 ]
             );
+            Cache::forget('api_categories_list');
             $validated['category_id'] = $newCat->id;
         }
         unset($validated['new_category_name']);
@@ -183,9 +185,7 @@ class CourseController extends Controller
             abort(403);
         }
 
-        $course->load('category', 'schedules');
-
-        return view('admin.courses.show', compact('course'));
+        return redirect()->route('admin.courses.edit', $course);
     }
 
     /**
@@ -255,6 +255,7 @@ class CourseController extends Controller
                     'order' => (Category::max('order') ?? 0) + 1,
                 ]
             );
+            Cache::forget('api_categories_list');
             $validated['category_id'] = $newCat->id;
         }
         unset($validated['new_category_name']);

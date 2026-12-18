@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use App\Models\Favorite;
 use App\Models\Course;
 
@@ -11,6 +12,13 @@ class FavoriteController extends Controller
 {
     public function toggle($courseId)
 {
+    if (!Str::isUuid($courseId) || !Course::where('id', $courseId)->where('is_active', true)->exists()) {
+        return response()->json([
+            'success' => false,
+            'message' => 'Kursus tidak ditemukan.'
+        ], 404);
+    }
+
     $user = auth()->user();
 
     $favorite = Favorite::where('user_id', $user->id)

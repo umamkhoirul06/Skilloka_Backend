@@ -29,15 +29,20 @@ class PublicController extends Controller
             ->take(6)
             ->get();
 
-        $lpks = Lpk::where('status_verifikasi', 'approved')
-            ->orWhere('is_verified', true)
+        $lpks = Lpk::where(function ($q) {
+                $q->where('status_verifikasi', 'approved')
+                  ->orWhere('is_verified', true);
+            })
             ->withCount('courses')
             ->latest()
             ->take(6)
             ->get();
 
         $stats = [
-            'total_lpks' => Lpk::where('status_verifikasi', 'approved')->orWhere('is_verified', true)->count(),
+            'total_lpks' => Lpk::where(function ($q) {
+                $q->where('status_verifikasi', 'approved')
+                  ->orWhere('is_verified', true);
+            })->count(),
             'total_courses' => Course::where('is_active', true)->count(),
             'total_categories' => Category::count(),
             'region' => 'Kabupaten Indramayu & Sekitarnya',
@@ -204,8 +209,10 @@ class PublicController extends Controller
      */
     public function lpks(Request $request)
     {
-        $query = Lpk::where('status_verifikasi', 'approved')
-            ->orWhere('is_verified', true)
+        $query = Lpk::where(function ($q) {
+                $q->where('status_verifikasi', 'approved')
+                  ->orWhere('is_verified', true);
+            })
             ->withCount(['courses' => function ($q) {
                 $q->where('is_active', true);
             }]);

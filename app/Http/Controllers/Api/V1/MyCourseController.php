@@ -55,7 +55,7 @@ class MyCourseController extends BaseController
             // Klasifikasi tab: upcoming (menunggu), ongoing (berjalan), completed (selesai)
             $learningStatus = strtolower($booking->status_belajar ?? 'sedang_belajar');
             if ($isPaid) {
-                if ($learningStatus === 'selesai_belajar' || strtolower($booking->status) === 'completed') {
+                if (in_array($learningStatus, ['selesai_belajar', 'selesai', 'lulus'], true) || strtolower($booking->status) === 'completed') {
                     $tabStatus = 'completed';
                     $statusLabel = 'Selesai';
                 } else {
