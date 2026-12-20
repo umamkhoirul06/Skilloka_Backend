@@ -18,9 +18,12 @@ class PaymentController extends Controller
 {
     public function __construct()
     {
-        $serverKey = config('services.midtrans.server_key') ?: env('MIDTRANS_SERVER_KEY');
+        $serverKey = config('services.midtrans.server_key') ?: config('midtrans.server_key');
         Config::$serverKey = $serverKey;
-        Config::$isProduction = (bool) (config('services.midtrans.is_production') ?? env('MIDTRANS_IS_PRODUCTION', false));
+        Config::$isProduction = filter_var(
+            config('services.midtrans.is_production', config('midtrans.is_production', false)),
+            FILTER_VALIDATE_BOOLEAN
+        );
         Config::$isSanitized = true;
         Config::$is3ds = true;
     }
@@ -39,42 +42,86 @@ class PaymentController extends Controller
             ], 422);
         }
 
-        $booking = Booking::with('schedule')
-            ->where('id', $targetId)
-            ->where('user_id', $request->user()->id)
-            ->firstOrFail();
-
-        if ($booking->status === 'Selesai') {
-            return response()->json([
-                'status' => 'error',
-                'message' => 'Booking ini sudah diselesaikan.',
-            ], 422);
-        }
-
-        $existingPayment = Payment::where('booking_id', $booking->id)
-            ->where('status', 'success')
-            ->exists();
-
-        if ($existingPayment) {
-            return response()->json([
-                'status' => 'error',
-                'message' => 'Booking ini sudah dibayar.',
-            ], 422);
-        }
-
         try {
+            $booking = Booking::with('schedule')
+                ->where('id', $targetId)
+                ->where('user_id', $request->user()->id)
+                ->first();
+
+            if (!$booking) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Data booking tidak ditemukan.',
+                ], 404);
+            }
+
+            if ($booking->status === 'Selesai') {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Booking ini sudah diselesaikan.',
+                ], 422);
+            }
+
+            $existingPayment = Payment::where('booking_id', $booking->id)
+                ->where('status', 'success')
+                ->exists();
+
+            if ($existingPayment) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Booking ini sudah dibayar.',
+                ], 422);
+            }
+
+            $isProd = Config::$isProduction;
+            $buildRedirectUrl = fn (string $token) => $isProd
+                ? "https://app.midtrans.com/snap/v2/vtweb/{$token}"
+                : "https://app.sandbox.midtrans.com/snap/v2/vtweb/{$token}";
+
+            if (!empty($booking->snap_token)) {
+                return response()->json([
+                    'status' => 'success',
+                    'snap_token' => $booking->snap_token,
+                    'redirect_url' => $buildRedirectUrl($booking->snap_token),
+                    'order_id' => $booking->code ?? $booking->id,
+                    'amount' => (float) $booking->total_price,
+                ]);
+            }
+
+            $grossAmount = (int) round((float) $booking->total_price);
+            if ($grossAmount <= 0) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Nominal pembayaran tidak valid.',
+                ], 422);
+            }
+
+            if (empty(Config::$serverKey)) {
+                Log::error('MIDTRANS_SERVER_KEY belum dikonfigurasi.');
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Layanan pembayaran belum siap saat ini. Silakan hubungi admin.',
+                ], 503);
+            }
+
             $orderId = 'SKL-' . str_replace('-', '', $booking->id) . '-' . strtoupper(Str::random(8));
+
+            $customerDetails = [
+                'first_name' => $request->user()->name ?: 'Peserta Skilloka',
+            ];
+            if (!empty($request->user()->email)) {
+                $customerDetails['email'] = $request->user()->email;
+            }
+            if (!empty($request->user()->phone)) {
+                $customerDetails['phone'] = $request->user()->phone;
+            }
 
             $params = [
                 'transaction_details' => [
                     'order_id' => $orderId,
-                    'gross_amount' => (int) $booking->total_price,
+                    'gross_amount' => $grossAmount,
                 ],
-                'customer_details' => [
-                    'first_name' => $request->user()->name,
-                    'email' => $request->user()->email,
-                    'phone' => $request->user()->phone ?? '',
-                ],
+                'customer_details' => $customerDetails,
             ];
 
             $snapToken = Snap::getSnapToken($params);
@@ -83,21 +130,16 @@ class PaymentController extends Controller
                 'snap_token' => $snapToken,
             ]);
 
-            $isProd = (bool) (config('services.midtrans.is_production') ?? env('MIDTRANS_IS_PRODUCTION', false));
-            $redirectUrl = $isProd
-                ? "https://app.midtrans.com/snap/v2/vtweb/{$snapToken}"
-                : "https://app.sandbox.midtrans.com/snap/v2/vtweb/{$snapToken}";
-
             return response()->json([
                 'status' => 'success',
                 'snap_token' => $snapToken,
-                'redirect_url' => $redirectUrl,
+                'redirect_url' => $buildRedirectUrl($snapToken),
                 'order_id' => $orderId,
                 'amount' => (float) $booking->total_price,
             ]);
         } catch (\Throwable $e) {
             Log::error('Gagal membuat transaksi Midtrans', [
-                'booking_id' => $booking->id,
+                'booking_id' => $targetId,
                 'error' => $e->getMessage(),
             ]);
 
@@ -239,6 +281,11 @@ class PaymentController extends Controller
         $statusCode = $payload['status_code'] ?? '';
         $grossAmount = $payload['gross_amount'] ?? '';
         $signatureKey = $payload['signature_key'] ?? '';
+
+        if (empty(Config::$serverKey)) {
+            Log::error('MIDTRANS_SERVER_KEY belum dikonfigurasi saat menerima webhook.');
+            return response()->json(['message' => 'Webhook unavailable'], 503);
+        }
 
         $expectedSignature = hash(
             'sha512',

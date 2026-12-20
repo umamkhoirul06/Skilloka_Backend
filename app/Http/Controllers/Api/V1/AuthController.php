@@ -185,9 +185,9 @@ class AuthController extends BaseController
         $targetPhone = preg_replace('/\D/', '', $phone);
         $message = "🔔 *Skilloka OTP Login*\n\nKode OTP Anda: *{$otpCode}*\n\n_Berlaku 5 menit. Jangan bagikan ke siapapun._";
 
-        // Dev / Demo mode flag: fallback OTP diizinkan saat local debug atau jika allow_demo_otp aktif
+        // Dev / Demo mode flag: hanya aktif saat local debug atau jika ALLOW_DEMO_OTP=true diset eksplisit
         $allowDemoOtp = (!app()->isProduction() && (bool) config('app.debug'))
-            || ((bool) config('services.expo.allow_demo_otp', true));
+            || ((bool) config('services.expo.allow_demo_otp', false));
 
         if ($channel === 'telegram') {
             $telegramToken = config('services.telegram.bot_token');
@@ -208,8 +208,7 @@ class AuthController extends BaseController
                 ]);
 
                 if ($response->successful()) {
-                    $payload = $allowDemoOtp ? ['dev_otp' => $otpCode] : null;
-                    return $this->success($payload, 'OTP berhasil dikirim via Telegram.');
+                    return $this->success(null, 'OTP berhasil dikirim via Telegram.');
                 }
 
                 try {
@@ -258,8 +257,7 @@ class AuthController extends BaseController
             $responseData = $response->json();
 
             if ($response->successful() && is_array($responseData) && isset($responseData['status']) && ($responseData['status'] === true || $responseData['status'] === 'true')) {
-                $payload = $allowDemoOtp ? ['dev_otp' => $otpCode] : null;
-                return $this->success($payload, 'OTP berhasil dikirim via WhatsApp.');
+                return $this->success(null, 'OTP berhasil dikirim via WhatsApp.');
             }
 
             $reason = 'Gateway error';
@@ -311,11 +309,8 @@ class AuthController extends BaseController
         }
 
         $cachedOtp = Cache::get('otp_' . $request->phone);
-        $allowDemoOtp = (!app()->isProduction() && (bool) config('app.debug'))
-            || ((bool) config('services.expo.allow_demo_otp', true));
-        $isDemoCode = $allowDemoOtp && ($request->otp_code === '1234');
 
-        if (!$isDemoCode && (!$cachedOtp || !hash_equals((string) $cachedOtp, (string) $request->otp_code))) {
+        if (!$cachedOtp || !hash_equals((string) $cachedOtp, (string) $request->otp_code)) {
             Cache::put($attemptsKey, $attempts + 1, now()->addMinutes(5));
             $remaining = 5 - ($attempts + 1);
             $msg = $remaining > 0

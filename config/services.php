@@ -39,7 +39,7 @@ return [
     'midtrans' => [
         'server_key' => env('MIDTRANS_SERVER_KEY'),
         'client_key' => env('MIDTRANS_CLIENT_KEY'),
-        'is_production' => env('MIDTRANS_IS_PRODUCTION', false),
+        'is_production' => filter_var(env('MIDTRANS_IS_PRODUCTION', false), FILTER_VALIDATE_BOOLEAN),
     ],
 
     'fonnte' => [
@@ -54,7 +54,7 @@ return [
     'expo' => [
         'allow_demo_payment' => filter_var(env('ALLOW_DEMO_PAYMENT', false), FILTER_VALIDATE_BOOLEAN),
         'demo_secret' => env('EXPO_DEMO_SECRET'),
-        'allow_demo_otp' => filter_var(env('ALLOW_DEMO_OTP', true), FILTER_VALIDATE_BOOLEAN),
+        'allow_demo_otp' => filter_var(env('ALLOW_DEMO_OTP', false), FILTER_VALIDATE_BOOLEAN),
     ],
 
 ];

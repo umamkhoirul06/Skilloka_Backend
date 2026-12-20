@@ -67,6 +67,7 @@ class BookingController extends BaseController
             'amount' => (float) $booking->total_price,
             'total_price' => (float) $booking->total_price,
             'qr_code_url' => $qrSignedUrl,
+            'snap_token' => $booking->snap_token,
             'course' => optional($booking->schedule)->course ?? $booking->course,
             'schedule' => $booking->schedule,
             'payment' => $booking->payment,
