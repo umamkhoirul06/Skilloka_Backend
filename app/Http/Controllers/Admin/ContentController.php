@@ -7,6 +7,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use App\Models\Course;
 use App\Models\CourseContent;
+use App\Services\NotificationDispatcher;
 use Illuminate\Support\Facades\Storage;
 
 class ContentController extends Controller
@@ -56,7 +57,7 @@ class ContentController extends Controller
         ]);
 
         // Security: verify course ownership
-        Course::where('id', $request->course_id)
+        $course = Course::where('id', $request->course_id)
             ->where('tenant_id', $user->tenant_id)
             ->firstOrFail();
 
@@ -65,7 +66,9 @@ class ContentController extends Controller
             $filePath = $request->file('file')->store('private_contents', 'local');
         }
 
-        CourseContent::create([
+        $isPublished = $request->has('is_published');
+
+        $content = CourseContent::create([
             'course_id'    => $request->course_id,
             'title'        => $request->title,
             'type'         => $request->type,
@@ -73,8 +76,22 @@ class ContentController extends Controller
             'file_path'    => $filePath,
             'body'         => $request->body,
             'order_index'  => $request->order_index ?? 0,
-            'is_published' => $request->has('is_published') ? true : false,
+            'is_published' => $isPublished,
         ]);
+
+        if ($isPublished) {
+            NotificationDispatcher::notifyEnrolledStudents(
+                $course->id,
+                'Materi Baru Diunggah',
+                $course->title . ': "' . $content->title . '" telah tersedia untuk dipelajari.',
+                'course',
+                '/my-course/' . $course->id,
+                [
+                    'course_id'  => $course->id,
+                    'content_id' => $content->id,
+                ]
+            );
+        }
 
         return redirect()
             ->route('admin.contents.index', ['course_id' => $request->course_id])
@@ -111,12 +128,15 @@ class ContentController extends Controller
             'is_published' => 'nullable',
         ]);
 
-        Course::where('id', $request->course_id)
+        $course = Course::where('id', $request->course_id)
             ->where('tenant_id', $user->tenant_id)
             ->firstOrFail();
 
+        $wasPublished = (bool) $content->is_published;
+        $hasNewFile = $request->hasFile('file');
+
         $filePath = $content->file_path;
-        if ($request->hasFile('file')) {
+        if ($hasNewFile) {
             if ($filePath) {
                 if (Storage::disk('local')->exists($filePath)) {
                     Storage::disk('local')->delete($filePath);
@@ -128,6 +148,8 @@ class ContentController extends Controller
             $filePath = $request->file('file')->store('private_contents', 'local');
         }
 
+        $isPublished = $request->has('is_published');
+
         $content->update([
             'course_id'    => $request->course_id,
             'title'        => $request->title,
@@ -136,8 +158,26 @@ class ContentController extends Controller
             'file_path'    => $filePath,
             'body'         => $request->body,
             'order_index'  => $request->order_index ?? 0,
-            'is_published' => $request->has('is_published') ? true : false,
+            'is_published' => $isPublished,
         ]);
+
+        if ($isPublished && (!$wasPublished || $hasNewFile)) {
+            $bodyText = $hasNewFile && $wasPublished
+                ? $course->title . ': File materi "' . $content->title . '" telah diperbarui.'
+                : $course->title . ': "' . $content->title . '" telah tersedia untuk dipelajari.';
+
+            NotificationDispatcher::notifyEnrolledStudents(
+                $course->id,
+                $hasNewFile && $wasPublished ? 'Materi Kursus Diperbarui' : 'Materi Baru Diunggah',
+                $bodyText,
+                'course',
+                '/my-course/' . $course->id,
+                [
+                    'course_id'  => $course->id,
+                    'content_id' => $content->id,
+                ]
+            );
+        }
 
         return redirect()
             ->route('admin.contents.index', ['course_id' => $content->course_id])

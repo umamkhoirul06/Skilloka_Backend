@@ -13,6 +13,9 @@ use App\Http\Controllers\Api\V1\LpkController;
 use App\Http\Controllers\Api\V1\BookingController;
 use App\Http\Controllers\Api\V1\MyCourseController;
 use App\Http\Controllers\Api\V1\BannerController;
+use App\Http\Controllers\Api\V1\CertificateController;
+use App\Http\Controllers\Api\V1\NotificationController;
+use App\Http\Controllers\Api\V1\ReviewController;
 use App\Http\Controllers\Api\FavoriteController;
 use App\Http\Controllers\Api\PaymentController;
 use App\Http\Controllers\Api\V1\ChatbotController;
@@ -20,6 +23,7 @@ use App\Http\Controllers\Admin\ProfileController;
 use App\Models\Booking;
 use App\Models\Certificate;
 use App\Models\CourseContent;
+use App\Services\CertificatePdfService;
 
 // ==========================================
 // 1. PUBLIC ROUTES (Tanpa Token / Bebas Akses)
@@ -34,6 +38,7 @@ Route::post('/auth/verify-otp', [AuthController::class, 'verifyOtp'])->middlewar
 Route::get('/courses/search', [CourseController::class, 'search']);
 Route::get('/courses/autocomplete', [CourseController::class, 'autocomplete']);
 Route::get('/courses', [CourseController::class, 'index']);
+Route::get('/courses/{courseId}/reviews', [ReviewController::class, 'index']);
 Route::get('/courses/{id}', [CourseController::class, 'show']);
 Route::get('/lpks', [LpkController::class, 'index']);
 Route::get('/lpks/{id}', [LpkController::class, 'show']);
@@ -60,9 +65,18 @@ Route::get('/private-media/{type}/{id}', function (string $type, string $id) {
         abort(404);
     }
 
+    if ($type === 'certificate') {
+        $certificate = Certificate::findOrFail($id);
+        [$disk, $certPath] = CertificatePdfService::resolveOrGenerate($certificate);
+
+        return $disk->response($certPath, basename($certPath), [
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, max-age=300',
+        ]);
+    }
+
     $path = match ($type) {
         'content' => CourseContent::findOrFail($id)->file_path,
-        'certificate' => Certificate::findOrFail($id)->file_url,
         'qr' => Booking::findOrFail($id)->qr_code_url,
     };
 
@@ -149,6 +163,18 @@ Route::middleware(['auth:sanctum', 'throttle:60,1'])->group(function () {
     Route::get('/my-courses/{courseId}/content', [MyCourseController::class, 'content']);
     Route::get('/my-courses/{courseId}/attendance', [MyCourseController::class, 'attendance']);
     Route::get('/my-courses/{courseId}/certificate', [MyCourseController::class, 'certificate']);
+
+    // Rute Sertifikat Pengguna
+    Route::get('/user/certificates', [CertificateController::class, 'index']);
+    Route::get('/certificates', [CertificateController::class, 'index']);
+
+    // Rute Ulasan Kursus
+    Route::post('/courses/{courseId}/reviews', [ReviewController::class, 'store']);
+
+    // Rute Notifikasi In-App
+    Route::get('/notifications', [NotificationController::class, 'index']);
+    Route::post('/notifications/read-all', [NotificationController::class, 'markAllRead']);
+    Route::post('/notifications/{id}/read', [NotificationController::class, 'markRead']);
 
     Route::get('/bookings', [BookingController::class, 'index']);
     Route::post('/bookings', [BookingController::class, 'store']);
