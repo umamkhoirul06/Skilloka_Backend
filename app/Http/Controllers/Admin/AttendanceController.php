@@ -9,6 +9,7 @@ use App\Models\Course;
 use App\Models\CourseSchedule;
 use App\Models\Booking;
 use App\Models\Attendance;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 
 class AttendanceController extends Controller
@@ -73,12 +74,30 @@ class AttendanceController extends Controller
         $selectedCourseId = $request->query('course_id', $courses->first()->id ?? null);
         $course = $selectedCourseId ? Course::with('schedules')->where('tenant_id', $user->tenant_id)->findOrFail($selectedCourseId) : null;
 
-        $sessionDate = $request->query('session_date', date('Y-m-d'));
-        $sessionName = $request->query('session_name', 'Pertemuan 1');
+        $rawDate = $request->query('session_date', date('Y-m-d'));
+        try {
+            $sessionDate = Carbon::parse($rawDate)->format('Y-m-d');
+        } catch (\Throwable $e) {
+            $sessionDate = date('Y-m-d');
+        }
+        $sessionName = trim((string) $request->query('session_name', 'Pertemuan 1')) ?: 'Pertemuan 1';
         $scheduleId = $request->query('schedule_id', ($course && $course->schedules->count() > 0) ? $course->schedules->first()->id : null);
 
         $students = [];
+        $existingSessions = collect();
         if ($course) {
+            $existingSessions = Attendance::where('course_id', $course->id)
+                ->select('session_date', 'session_name')
+                ->distinct()
+                ->orderBy('session_date', 'asc')
+                ->orderBy('session_name', 'asc')
+                ->get()
+                ->map(fn ($row) => [
+                    'session_date' => Carbon::parse($row->session_date)->format('Y-m-d'),
+                    'date_label'   => Carbon::parse($row->session_date)->translatedFormat('d M Y'),
+                    'session_name' => $row->session_name,
+                ]);
+
             $bookings = Booking::with('user')
                 ->where('course_id', $course->id)
                 ->whereIn('status', ['paid', 'confirmed', 'ongoing', 'completed', 'Selesai'])
@@ -89,7 +108,7 @@ class AttendanceController extends Controller
             // Fetch existing attendance for this session if exists
             $existingRecords = Attendance::where('course_id', $course->id)
                 ->where('session_name', $sessionName)
-                ->where('session_date', $sessionDate)
+                ->whereDate('session_date', $sessionDate)
                 ->get()
                 ->keyBy('booking_id');
 
@@ -110,7 +129,15 @@ class AttendanceController extends Controller
             }
         }
 
-        return view('admin.attendance.session', compact('courses', 'course', 'students', 'sessionDate', 'sessionName', 'scheduleId'));
+        return view('admin.attendance.session', compact(
+            'courses',
+            'course',
+            'students',
+            'sessionDate',
+            'sessionName',
+            'scheduleId',
+            'existingSessions'
+        ));
     }
 
     public function store(Request $request)
@@ -131,6 +158,13 @@ class AttendanceController extends Controller
             ->where('tenant_id', $user->tenant_id)
             ->firstOrFail();
 
+        $normalizedDate = Carbon::parse($request->session_date)->format('Y-m-d');
+        $normalizedSessionName = trim((string) $request->session_name);
+
+        if ($normalizedSessionName === '') {
+            return back()->withInput()->withErrors(['session_name' => 'Nama sesi pertemuan wajib diisi.']);
+        }
+
         DB::beginTransaction();
         try {
             foreach ($request->attendance as $bookingId => $item) {
@@ -142,8 +176,8 @@ class AttendanceController extends Controller
                 Attendance::updateOrCreate(
                     [
                         'booking_id'   => $booking->id,
-                        'session_name' => $request->session_name,
-                        'session_date' => $request->session_date,
+                        'session_name' => $normalizedSessionName,
+                        'session_date' => $normalizedDate,
                     ],
                     [
                         'course_id'    => $course->id,
@@ -160,11 +194,11 @@ class AttendanceController extends Controller
             return redirect()
                 ->route('admin.attendance.session', [
                     'course_id'    => $course->id,
-                    'session_name' => $request->session_name,
-                    'session_date' => $request->session_date,
+                    'session_name' => $normalizedSessionName,
+                    'session_date' => $normalizedDate,
                     'schedule_id'  => $request->schedule_id,
                 ])
-                ->with('success', 'Presensi kehadiran sesi berhasil disimpan.');
+                ->with('success', 'Presensi sesi "' . $normalizedSessionName . '" (' . Carbon::parse($normalizedDate)->translatedFormat('d M Y') . ') berhasil disimpan.');
         } catch (\Exception $e) {
             DB::rollBack();
             \Illuminate\Support\Facades\Log::error('Gagal menyimpan presensi', ['error' => $e->getMessage()]);
@@ -182,9 +216,13 @@ class AttendanceController extends Controller
             ->whereIn('status', ['paid', 'confirmed', 'ongoing', 'completed', 'Selesai'])
             ->get();
 
+        $attendancesByBooking = Attendance::whereIn('booking_id', $bookings->pluck('id'))
+            ->get()
+            ->groupBy('booking_id');
+
         $recap = [];
         foreach ($bookings as $b) {
-            $attendances = Attendance::where('booking_id', $b->id)->get();
+            $attendances = $attendancesByBooking->get($b->id, collect());
             $total = $attendances->count();
             $present = $attendances->where('status', 'present')->count();
             $sick = $attendances->where('status', 'sick')->count();

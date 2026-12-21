@@ -216,6 +216,7 @@
                         @endif
                         <th class="py-3 px-6">Status Presensi</th>
                         <th class="py-3 px-6">Catatan</th>
+                        <th class="py-3 px-6 text-right">Aksi</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-gray-100">
@@ -266,10 +267,16 @@
                                 @endif
                             </td>
                             <td class="py-3 px-6 text-gray-400">{{ $item->notes ?? '-' }}</td>
+                            <td class="py-3 px-6 text-right whitespace-nowrap">
+                                <a href="{{ route('admin.attendance.session', ['course_id' => $item->course_id, 'session_date' => \Carbon\Carbon::parse($item->session_date)->format('Y-m-d'), 'session_name' => $item->session_name]) }}"
+                                    class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-semibold transition">
+                                    Edit Sesi
+                                </a>
+                            </td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="{{ is_null($selectedCourseId) ? 6 : 5 }}" class="py-12 text-center text-gray-400">
+                            <td colspan="{{ is_null($selectedCourseId) ? 7 : 6 }}" class="py-12 text-center text-gray-400">
                                 <div class="flex flex-col items-center justify-center gap-2">
                                     <div class="w-10 h-10 rounded-full bg-gray-100 flex items-center justify-center text-gray-400 text-sm">
                                         <i class="fa-regular fa-folder-open"></i>

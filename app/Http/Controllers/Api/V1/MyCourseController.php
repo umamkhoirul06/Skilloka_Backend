@@ -289,16 +289,27 @@ class MyCourseController extends BaseController
         // Ambil data absensi nyata yang telah diinput oleh instruktur/Admin LPK
         $attendances = Attendance::where('user_id', $user->id)
             ->where('course_id', $realCourseId)
-            ->orderBy('session_date')
+            ->orderBy('session_date', 'asc')
+            ->orderBy('session_name', 'asc')
+            ->orderBy('created_at', 'asc')
             ->get();
 
         // Jangan pernah membuat data dummy otomatis jika belum ada sesi yang dimulai
         $formatted = $attendances->map(function ($a) {
+            $displayDate = '-';
+            $rawDate = null;
+            if ($a->session_date) {
+                $parsed = Carbon::parse($a->session_date);
+                $displayDate = $parsed->translatedFormat('d M Y');
+                $rawDate = $parsed->toDateString();
+            }
+
             return [
                 'id' => $a->id,
                 'session_name' => $a->session_name ?? 'Sesi Pelatihan',
-                'session_date' => $a->session_date ? date('d M Y', strtotime($a->session_date)) : '-',
-                'date' => $a->session_date ? date('d M Y', strtotime($a->session_date)) : '-',
+                'session_date' => $displayDate,
+                'raw_date' => $rawDate,
+                'date' => $displayDate,
                 'status' => $a->status ?? 'pending',
                 'is_present' => in_array(strtolower($a->status ?? ''), ['present', 'hadir']),
                 'notes' => $a->notes,
@@ -326,7 +337,8 @@ class MyCourseController extends BaseController
 
         $realCourseId = $booking ? $booking->course_id : $courseId;
 
-        $certificate = Certificate::where('user_id', $user->id)
+        $certificate = Certificate::with(['course.lpk'])
+            ->where('user_id', $user->id)
             ->where('course_id', $realCourseId)
             ->first();
 
@@ -334,26 +346,9 @@ class MyCourseController extends BaseController
             return $this->success(null, 'Sertifikat belum tersedia. Sertifikat akan diterbitkan oleh LPK setelah menyelesaikan seluruh sesi pelatihan dan evaluasi kelulusan.');
         }
 
-        $certFileUrl = null;
-        if (!empty($certificate->file_url)) {
-            if (str_starts_with($certificate->file_url, 'http://') || str_starts_with($certificate->file_url, 'https://')) {
-                $certFileUrl = $certificate->file_url;
-            } elseif (Storage::disk('local')->exists($certificate->file_url) || Storage::disk('public')->exists($certificate->file_url)) {
-                $certFileUrl = url(URL::temporarySignedRoute('api.private.media', now()->addMinutes(60), [
-                    'type' => 'certificate',
-                    'id' => $certificate->id,
-                ], false));
-            }
-        }
-
-        return $this->success([
-            'id' => $certificate->id,
-            'number' => $certificate->number,
-            'certificate_no' => $certificate->number,
-            'issue_date' => $certificate->issue_date ? date('d M Y', strtotime($certificate->issue_date)) : date('d M Y'),
-            'issued_at' => $certificate->issue_date ? date('d M Y', strtotime($certificate->issue_date)) : date('d M Y'),
-            'file_url' => $certFileUrl,
-            'download_url' => $certFileUrl,
-        ], 'Sertifikat berhasil dimuat.');
+        return $this->success(
+            CertificateController::format($certificate),
+            'Sertifikat berhasil dimuat.'
+        );
     }
 }
