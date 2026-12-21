@@ -48,7 +48,7 @@
                         <option value="">-- Pilih Peserta --</option>
                         @foreach($courses as $c)
                             <optgroup label="{{ $c->title }}">
-                                @foreach($c->bookings->where('certificate', null) as $b)
+                                @foreach($c->bookings as $b)
                                     <option value="{{ $b->id }}" {{ old('booking_id') == $b->id ? 'selected' : '' }}>
                                         {{ $b->user->name ?? 'Siswa' }} ({{ $b->user->email ?? '-' }})
                                     </option>

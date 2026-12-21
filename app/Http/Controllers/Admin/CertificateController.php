@@ -9,6 +9,8 @@ use App\Models\Course;
 use App\Models\Booking;
 use App\Models\Certificate;
 use App\Models\Lpk;
+use App\Services\CertificatePdfService;
+use App\Services\NotificationDispatcher;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Storage;
 
@@ -40,7 +42,13 @@ class CertificateController extends Controller
     public function create(Request $request)
     {
         $user = Auth::user();
-        $courses = Course::where('tenant_id', $user->tenant_id)->get();
+        $courses = Course::where('tenant_id', $user->tenant_id)
+            ->with(['bookings' => function ($q) {
+                $q->whereIn('status', ['paid', 'confirmed', 'ongoing', 'completed', 'Selesai'])
+                    ->whereDoesntHave('certificate')
+                    ->with('user');
+            }])
+            ->get();
         $lpk = Lpk::where('tenant_id', $user->tenant_id)->first();
 
         $selectedBookingId = $request->query('booking_id');
@@ -69,15 +77,23 @@ class CertificateController extends Controller
         ]);
 
         $booking = Booking::whereIn('course_id', $courses->pluck('id'))
+            ->with(['user', 'course', 'certificate'])
             ->findOrFail($request->booking_id);
 
+        if ($booking->certificate) {
+            return back()
+                ->withInput()
+                ->withErrors(['booking_id' => 'Peserta ini sudah memiliki sertifikat untuk kursus tersebut.']);
+        }
+
         $fileUrl = 'private_certificates/' . Str::slug($request->number) . '.pdf';
-        if ($request->hasFile('file')) {
+        $hasUploadedFile = $request->hasFile('file');
+        if ($hasUploadedFile) {
             $path = $request->file('file')->store('private_certificates', 'local');
             $fileUrl = $path;
         }
 
-        Certificate::create([
+        $certificate = Certificate::create([
             'user_id'     => $booking->user_id,
             'course_id'   => $booking->course_id,
             'booking_id'  => $booking->id,
@@ -87,11 +103,28 @@ class CertificateController extends Controller
             'expiry_date' => $request->expiry_date,
         ]);
 
+        if (!$hasUploadedFile) {
+            CertificatePdfService::generateAndStore($certificate);
+        }
+
         // Update booking learning status to 'selesai' / 'completed'
         $booking->update([
             'status_belajar' => 'selesai',
             'status'         => 'Selesai',
         ]);
+
+        NotificationDispatcher::notifyUser(
+            $booking->user_id,
+            'Sertifikat Telah Terbit',
+            'Selamat! Sertifikat resmi kursus "' . ($booking->course->title ?? 'Pelatihan') . '" (No. ' . $certificate->number . ') siap dilihat dan dicetak PDF.',
+            'certificate',
+            '/profile/certificates',
+            [
+                'certificate_id' => $certificate->id,
+                'course_id'      => $booking->course_id,
+                'number'         => $certificate->number,
+            ]
+        );
 
         return redirect()
             ->route('admin.certificates.index')
