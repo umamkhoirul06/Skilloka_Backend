@@ -218,11 +218,15 @@ class PublicController extends Controller
             }]);
 
         if ($request->filled('search')) {
-            $keyword = '%' . strtolower($request->search) . '%';
+            $keyword = '%' . strtolower(trim($request->search)) . '%';
             $query->where(function ($q) use ($keyword) {
                 $q->whereRaw('LOWER(name) LIKE ?', [$keyword])
-                  ->orWhereRaw('LOWER(city) LIKE ?', [$keyword])
-                  ->orWhereRaw('LOWER(address) LIKE ?', [$keyword]);
+                  ->orWhereRaw('LOWER(COALESCE(legal_name, \'\')) LIKE ?', [$keyword])
+                  ->orWhereRaw('LOWER(COALESCE(address, \'\')) LIKE ?', [$keyword])
+                  ->orWhereRaw('LOWER(COALESCE(nib, \'\')) LIKE ?', [$keyword])
+                  ->orWhereHas('location', function ($lq) use ($keyword) {
+                      $lq->whereRaw('LOWER(name) LIKE ?', [$keyword]);
+                  });
             });
         }
 
