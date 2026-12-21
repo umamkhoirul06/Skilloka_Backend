@@ -8,6 +8,21 @@ jobs:
   zap_scan:
     runs-on: ubuntu-latest
 
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: password
+          POSTGRES_DB: skilloka_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -15,33 +30,76 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.3.20'
+          php-version: '8.3'
+          extensions: pdo_pgsql, pgsql, mbstring, xml, ctype, fileinfo
+          ini-values: expose_php=Off
           tools: composer
 
-      - name: Install dependencies
-        run: composer install
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
 
-      - name: Run Laravel
+      - name: Install dependencies
+        run: |
+          composer install --no-interaction --prefer-dist
+          npm ci
+          npm run build
+
+      - name: Prepare Laravel & Start Server
         run: |
           cp .env.example .env
-          composer install
           php artisan key:generate
-          php artisan serve &
 
-      - name: Wait for server
-        run: sleep 10
+          # Sesuaikan koneksi ke service PostgreSQL di atas
+          sed -i 's/^DB_CONNECTION=.*/DB_CONNECTION=pgsql/' .env
+          sed -i 's/^DB_HOST=.*/DB_HOST=127.0.0.1/' .env
+          sed -i 's/^DB_PORT=.*/DB_PORT=5432/' .env
+          sed -i 's/^DB_DATABASE=.*/DB_DATABASE=skilloka_test/' .env
+          sed -i 's/^DB_USERNAME=.*/DB_USERNAME=postgres/' .env
+          sed -i 's/^DB_PASSWORD=.*/DB_PASSWORD=password/' .env
+
+          # Sesuaikan konfigurasi agar aman & tidak bergantung service eksternal di CI
+          sed -i 's|^APP_URL=.*|APP_URL=http://127.0.0.1:8000|' .env
+          sed -i 's/^APP_DEBUG=.*/APP_DEBUG=false/' .env
+          sed -i 's/^SCOUT_DRIVER=.*/SCOUT_DRIVER=null/' .env
+          sed -i 's/^TELESCOPE_ENABLED=.*/TELESCOPE_ENABLED=false/' .env
+          sed -i 's/^MAIL_MAILER=.*/MAIL_MAILER=log/' .env
+
+          php artisan migrate --force
+          php artisan serve --host=127.0.0.1 --port=8000 > /tmp/laravel.log 2>&1 &
+
+      - name: Wait for server (Health Check)
+        run: |
+          for i in $(seq 1 15); do
+            STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8000 || true)
+            if [ "$STATUS" -eq 200 ]; then
+              echo "Laravel siap (HTTP 200)"
+              exit 0
+            fi
+            echo "Percobaan $i: HTTP $STATUS..."
+            sleep 2
+          done
+
+          echo "=== Server gagal mengembalikan HTTP 200 ==="
+          cat /tmp/laravel.log || true
+          echo "=== Laravel Log ==="
+          tail -n 100 storage/logs/laravel.log || true
+          exit 1
 
       - name: Run OWASP ZAP
         run: |
           docker run --network="host" \
             -u root \
-            -v $(pwd):/zap/wrk \
+            -v "$(pwd):/zap/wrk:rw" \
             -t zaproxy/zap-stable zap-baseline.py \
-            -t http://localhost:8000 \
+            -t http://127.0.0.1:8000 \
             -r report.html
         continue-on-error: true
 
       - name: Upload Report
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: zap-report
